@@ -1,0 +1,160 @@
+---
+title: "mavetis review"
+description: "Analyze code changes with configurable scope, output format, and rule profile."
+---
+
+## Synopsis
+
+```bash
+mavetis review [flags]
+```
+
+`mavetis review` performs static security analysis on a Git diff. It operates in one of two modes depending on the flags provided: staged mode or branch-diff mode. The command loads configuration from `.mavetis.yaml` or `.mavetis.yml` in the current working directory, then merges any flag overrides on top.
+
+## Modes
+
+### Staged mode
+
+Pass `--staged` to analyze changes that are currently in the Git index (the staging area). This is the mode used by the pre-commit hook.
+
+```bash
+mavetis review --staged
+mavetis review --staged --profile auth --explain
+mavetis review --staged --path 'src/**' --profile auth --explain
+```
+
+### Branch-diff mode
+
+Pass `--base <ref>` to compare the current `HEAD` (or an explicit `--head <ref>`) against the given base branch or commit. This is the mode used by the pre-push hook and CI pipelines.
+
+```bash
+mavetis review --base main
+mavetis review --base main --path 'src/**' --profile backend
+mavetis review --base origin/main --head feature/payments --format sarif
+```
+
+<Warning>
+`--staged` and `--base` are mutually exclusive. Combining them returns exit code 2.
+`--head` requires `--base`; specifying `--head` without `--base` also returns exit code 2.
+</Warning>
+
+## Flags
+
+<ParamField query="--staged" type="bool" default="false">
+  Review changes that are currently staged in the Git index. Mutually exclusive with `--base`.
+</ParamField>
+
+<ParamField query="--base" type="string">
+  Base branch or ref to diff against. Required for branch-diff mode. Cannot be combined with `--staged`.
+</ParamField>
+
+<ParamField query="--head" type="string">
+  Head branch or ref for the diff. When omitted, defaults to the current `HEAD`. Requires `--base`.
+</ParamField>
+
+<ParamField query="--format" type="string" default="text">
+  Output format. Accepted values: `text`, `json`, `sarif`.
+
+  - `text` — Human-readable terminal output with ANSI color coding.
+  - `json` — Structured JSON for programmatic processing.
+  - `sarif` — Static Analysis Results Interchange Format for CI/CD and security platforms.
+</ParamField>
+
+<ParamField query="--severity" type="string" default="low">
+  Minimum severity level of findings to display. Accepted values: `low`, `medium`, `high`, `critical`. Findings below this threshold are suppressed from output but do not affect the exit code.
+</ParamField>
+
+<ParamField query="--fail-on" type="string" default="high">
+  Severity threshold that triggers a non-zero exit code. Accepted values: `low`, `medium`, `high`, `critical`. Any finding at or above this level causes the command to exit with code 1.
+</ParamField>
+
+<ParamField query="--profile" type="string">
+  Rule profile to activate. Profiles filter which built-in rule families are evaluated. Accepted values:
+
+  - `auth` — Authentication, authorization, session, token, cryptography, and related telemetry rules.
+  - `fintech` — Full default policy surface for high-assurance review workflows.
+  - `backend` — Server-side security, supply-chain, config, network, and abuse-prevention rules.
+  - `frontend` — Browser-facing auth, session, XSS, CORS, privacy, telemetry, and client config rules.
+
+  When omitted, all rule families are active.
+</ParamField>
+
+<ParamField query="--config" type="string">
+  Path to a configuration file. When omitted, Mavetis looks for `.mavetis.yaml` or `.mavetis.yml` in the current working directory.
+</ParamField>
+
+<ParamField query="--rules" type="string">
+  Path to a custom rules YAML file. Custom rules are merged with built-in rules after profile filtering.
+</ParamField>
+
+<ParamField query="--path" type="string">
+  Limit analysis to files matching this glob pattern. Files outside the glob are excluded from the diff before evaluation.
+
+  ```bash
+  mavetis review --staged --path 'src/auth/**'
+  ```
+</ParamField>
+
+<ParamField query="--explain" type="bool" default="false">
+  Include the reasoning behind each finding in `text` output. Has no effect when `--format` is `json` or `sarif` (those formats always include finding details).
+</ParamField>
+
+## Examples
+
+### Review staged changes with explanations
+
+```bash
+mavetis review --staged --path 'src/**' --profile auth --explain
+```
+
+### Compare a feature branch against main
+
+```bash
+mavetis review --base main --path 'src/**' --profile backend
+```
+
+### Generate SARIF output for a specific ref range
+
+```bash
+mavetis review --base origin/main --head feature/payments --format sarif > results.sarif
+```
+
+### Use a custom config and rules file
+
+```bash
+mavetis review --staged \
+  --config .mavetis.yaml \
+  --rules custom-rules.yaml \
+  --profile fintech \
+  --fail-on medium
+```
+
+### Disable color output
+
+```bash
+NO_COLOR=1 mavetis review --staged
+```
+
+## Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | No blocking findings; analysis completed successfully. |
+| `1` | One or more findings met or exceeded the `--fail-on` severity threshold. |
+| `2` | Usage or runtime error (invalid flags, missing git repo, parse failure, etc.). |
+
+## Environment variables
+
+| Variable | Effect |
+|----------|--------|
+| `NO_COLOR` | Set to any value to disable ANSI color in `text` output. |
+| `FORCE_COLOR` | Set to any value to force ANSI color even when stdout is not a terminal. |
+
+## Trust zones and severity uplift
+
+When `zones.critical` or `zones.restricted` paths are configured in `.mavetis.yaml`, findings matched inside those paths are automatically escalated:
+
+- **`zones.critical`** — Severity is raised by up to two levels (capped at `critical`); blocking threshold tightens to `fail-on=low`.
+- **`zones.restricted`** — Severity is raised by one level; blocking threshold tightens to `fail-on=medium`.
+
+The active zone, base severity, and effective fail threshold are included in all output formats so CI systems can distinguish policy escalation from the original detector severity.

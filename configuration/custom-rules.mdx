@@ -1,0 +1,324 @@
+---
+title: "Custom rules"
+description: "Define organization-specific security policies using Mavetis's YAML rule DSL."
+---
+
+Mavetis ships with a comprehensive set of built-in rules, but organizations often need to encode policies unique to their codebase, internal libraries, or compliance requirements. The YAML rule DSL lets you express these policies as custom rules that run alongside the built-in detectors.
+
+## Loading and validating custom rules
+
+Pass a custom rules file at runtime with `--rules`:
+
+```bash
+mavetis review --staged --rules .mavetis-rules.yaml
+```
+
+Validate the rule definitions without running a review:
+
+```bash
+mavetis rules validate --rules .mavetis-rules.yaml
+```
+
+Test rules against a sample diff:
+
+```bash
+mavetis rules test --diff sample.diff --rules .mavetis-rules.yaml
+```
+
+All regular expressions are compiled during initialization. Validation errors are reported immediately with the offending rule ID and field.
+
+## Common rule fields
+
+Every rule, regardless of type, shares the following fields:
+
+<ParamField body="id" type="string" required>
+  Unique rule identifier. Use a namespaced format such as `company.module.rule-name` to avoid collisions with built-in rule IDs.
+</ParamField>
+
+<ParamField body="title" type="string" required>
+  Short human-readable name displayed in findings output and the rules list.
+</ParamField>
+
+<ParamField body="message" type="string" required>
+  Explanation of what was detected. Shown in the finding body.
+</ParamField>
+
+<ParamField body="remediation" type="string" required>
+  Actionable guidance for resolving the finding. Shown below the message.
+</ParamField>
+
+<ParamField body="category" type="string" required>
+  Rule category for grouping and compliance matrix generation. Examples: `inject`, `auth`, `config`, `boundary`, `supply`.
+</ParamField>
+
+<ParamField body="severity" type="string" required>
+  Base severity level. Accepted values: `low`, `medium`, `high`, `critical`. May be raised by trust zone escalation.
+</ParamField>
+
+<ParamField body="confidence" type="string" required>
+  Confidence level of the detection. Accepted values: `low`, `medium`, `high`.
+</ParamField>
+
+<ParamField body="target" type="string" default="added">
+  Which diff lines the rule applies to. `added` evaluates only added lines. `removed` evaluates only deleted lines.
+</ParamField>
+
+<ParamField body="paths" type="string[]">
+  Glob patterns limiting which files this rule applies to. If omitted, the rule applies to all files in the diff.
+</ParamField>
+
+<ParamField body="ignore" type="string[]">
+  Glob patterns for files to exclude from this rule, even if they match `paths`.
+</ParamField>
+
+<ParamField body="standards" type="string[]">
+  Compliance standard references (for example, `OWASP-ASVS-V5.3`). Used when generating a compliance coverage matrix with `mavetis rules matrix`.
+</ParamField>
+
+<ParamField body="type" type="string">
+  Typed rule variant. When omitted, the rule uses regex matchers only. See [typed rule types](#typed-rule-types) below for accepted values.
+</ParamField>
+
+## Regex matchers
+
+Regex-based rules match against the text of changed lines. All patterns are standard Go regular expressions.
+
+<ParamField body="require" type="string[]">
+  All patterns must match somewhere in the changed hunk for the rule to trigger.
+</ParamField>
+
+<ParamField body="any" type="string[]">
+  At least one pattern must match for the rule to trigger. Use when multiple alternative patterns indicate the same risk.
+</ParamField>
+
+<ParamField body="near" type="string[]">
+  Contextual proximity patterns. The rule triggers when a `require` or `any` pattern matches and one of the `near` patterns also appears in the surrounding context.
+</ParamField>
+
+<ParamField body="absent" type="string[]">
+  Negative patterns. If any `absent` pattern matches, the rule does not trigger. Use to suppress findings where a mitigating control is present.
+</ParamField>
+
+### Regex rule example
+
+```yaml
+rules:
+  - id: company.fetch.untrusted
+    title: Untrusted Fetch Operation
+    message: Request-controlled URL reached a sensitive fetch sink.
+    remediation: Validate and allowlist outbound destinations before processing the request.
+    category: inject
+    severity: high
+    confidence: medium
+    target: added
+    paths:
+      - src/**
+    require:
+      - '(?i)fetch'
+    near:
+      - 'query|params|body'
+    absent:
+      - 'allowlist|whitelist|trustedHost'
+    standards:
+      - OWASP-ASVS-V5.3
+```
+
+## Typed rule types
+
+Typed rules express structural policies that go beyond regex matching. Set the `type` field to activate a typed rule.
+
+<AccordionGroup>
+  <Accordion title="forbiddenImport">
+    Blocks imports from forbidden modules or trust boundaries. Use to enforce architectural layering — for example, preventing UI code from importing internal auth helpers.
+
+    Additional field: `imports` (`string[]`) — regex patterns matched against import paths. A finding is raised when any added line imports a path matching one of these patterns.
+
+    ```yaml
+    rules:
+      - id: company.ui.auth-boundary
+        type: forbiddenImport
+        title: UI cannot import server auth helpers
+        message: UI code imported a privileged auth helper.
+        remediation: Move the logic behind a reviewed server boundary.
+        category: boundary
+        severity: high
+        confidence: high
+        target: added
+        paths:
+          - src/ui/**
+          - src/components/**
+        imports:
+          - '(?i)(^|/)(auth|security|internal)(/|$)'
+    ```
+  </Accordion>
+
+  <Accordion title="deletedLineGuard">
+    Treats deleted security guard lines as policy violations. Use to detect removal of authentication checks, authorization guards, rate limiters, or other security controls.
+
+    Uses the standard `require` matcher. Set `target: removed` to evaluate deleted lines.
+
+    ```yaml
+    rules:
+      - id: company.auth.guard-removal
+        type: deletedLineGuard
+        title: Auth guard was removed
+        message: A security guard line was deleted from an auth-sensitive path.
+        remediation: Restore the guard or obtain a documented exception.
+        category: auth
+        severity: critical
+        confidence: high
+        target: removed
+        paths:
+          - src/auth/**
+        require:
+          - 'requireAuth|checkPermission|assertRole'
+    ```
+  </Accordion>
+
+  <Accordion title="forbiddenEnv">
+    Forbids risky environment variable keys or values. Use to prevent non-production environment fallbacks, debug flags, or insecure runtime modes from reaching deployable configuration.
+
+    Additional fields:
+    - `keys` (`string[]`) — regex patterns matched against environment variable key names
+    - `allowed-values` (`string[]`) — literal values permitted for a matched key; any other value triggers a finding
+    - `forbidden-values` (`string[]`) — literal values that are always forbidden for a matched key
+
+    ```yaml
+    rules:
+      - id: company.env.debug
+        type: forbiddenEnv
+        title: Debug mode must not be enabled in deployable config
+        message: DEBUG or equivalent flag was set to a non-production value.
+        remediation: Remove the debug flag or restrict it to local development.
+        category: config
+        severity: high
+        confidence: high
+        target: added
+        keys:
+          - '^DEBUG$'
+          - '^NODE_ENV$'
+        forbidden-values:
+          - 'true'
+          - 'development'
+          - 'debug'
+    ```
+  </Accordion>
+
+  <Accordion title="requiredMiddleware">
+    Enforces required middleware around route additions. Use to ensure every new route is protected by authentication, authorization, rate limiting, or other mandatory middleware.
+
+    Additional fields:
+    - `require` (`string[]`) — regex patterns that identify a route addition
+    - `middleware` (`string[]`) — patterns that must appear alongside the matched route; a finding is raised when a route is added without all required middleware present in the same changed hunk
+
+    ```yaml
+    rules:
+      - id: company.routes.require-auth
+        type: requiredMiddleware
+        title: Protected routes must include auth middleware
+        message: A route was added without the required auth middleware.
+        remediation: Attach the approved middleware before exposing the route.
+        category: boundary
+        severity: critical
+        confidence: high
+        target: added
+        require:
+          - 'router\.(get|post|put|delete)'
+        middleware:
+          - 'requireAuth'
+    ```
+  </Accordion>
+
+  <Accordion title="requiredCall">
+    Enforces critical side-effect calls such as audit logging, authorization helpers, or notification hooks. A finding is raised when the trigger pattern matches but none of the required companion calls are present in the same changed hunk.
+
+    Additional fields:
+    - `require` (`string[]`) — regex patterns that identify the triggering operation
+    - `calls` (`string[]`) — patterns that must also appear in the same changed hunk
+
+    ```yaml
+    rules:
+      - id: company.audit.log-required
+        type: requiredCall
+        title: Admin operations must emit an audit log entry
+        message: An admin operation was added without a corresponding audit log call.
+        remediation: Call the approved audit logging function alongside this operation.
+        category: auth
+        severity: high
+        confidence: high
+        target: added
+        paths:
+          - src/api/admin/**
+        require:
+          - 'adminDelete|adminUpdate|adminCreate'
+        calls:
+          - 'auditLog\('
+    ```
+  </Accordion>
+
+  <Accordion title="configKeyConstraint">
+    Constrains deployable configuration keys by allowed values, denied values, pattern match, or numeric range. Use to keep runtime configuration pinned to production-safe values.
+
+    Additional fields:
+    - `key` (`string`) — the exact configuration key name to constrain
+    - `allowed-values` (`string[]`) — literal values permitted for this key; any other value triggers a finding
+    - `forbidden-values` (`string[]`) — literal values that are always forbidden
+    - `constraint-pattern` (`string`) — regex pattern the value must match
+    - `min-value` / `max-value` (`number`) — numeric bounds for integer or float configuration values
+
+    ```yaml
+    rules:
+      - id: company.prod-mode
+        type: configKeyConstraint
+        title: Runtime mode must stay production
+        message: Runtime mode drifted outside the approved production value.
+        remediation: Keep deployable runtime configuration pinned to production.
+        category: config
+        severity: high
+        confidence: high
+        target: added
+        key: NODE_ENV
+        allowed-values:
+          - production
+    ```
+  </Accordion>
+
+  <Accordion title="pathBoundary">
+    Expresses source-path to target-path trust boundaries directly. Use to prevent code in one architectural layer from reaching code in another.
+
+    Additional fields:
+    - `from-paths` (`string[]`) — glob patterns identifying the source layer (the files that must not cross the boundary)
+    - `forbidden-paths` (`string[]`) — regex patterns matched against import or reference targets that are forbidden from `from-paths`
+
+    ```yaml
+    rules:
+      - id: company.api.no-privileged-import
+        type: pathBoundary
+        title: Public routes cannot import privileged service internals
+        message: A public API handler imported a privileged internal module.
+        remediation: Expose the required functionality through a reviewed service interface.
+        category: boundary
+        severity: high
+        confidence: high
+        target: added
+        paths:
+          - src/api/public/**
+        imports:
+          - '(?i)(^|/)(internal|privileged|admin)(/|$)'
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Configuration overview" icon="gear" href="/configuration/overview">
+    Full reference for all configuration keys.
+  </Card>
+  <Card title="Profiles and trust zones" icon="shield" href="/configuration/profiles-and-zones">
+    Focus detection with profiles and raise enforcement in sensitive paths.
+  </Card>
+  <Card title="Snapshots" icon="camera" href="/configuration/snapshots">
+    Capture security baselines and enforce them on future changes.
+  </Card>
+</CardGroup>

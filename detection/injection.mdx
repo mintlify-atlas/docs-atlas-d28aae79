@@ -1,0 +1,234 @@
+---
+title: "Injection and input validation"
+description: "Detection of injection vulnerabilities and unsafe data handling."
+---
+
+Mavetis detects injection sinks, unsafe rendering, deserialization, transport misconfigurations, and information disclosure across server-side and browser-facing code. Rules use `require`, `near`, and `absent` conditions to reduce false positives by verifying that mitigations are not already present.
+
+<Note>
+  Most injection rules target `added` lines and apply to code files. Rules in the `transport` and `cors` categories also scan config files.
+</Note>
+
+## Server-side request forgery
+
+<AccordionGroup>
+  <Accordion title="External fetch based on untrusted input introduced — inject.ssrf.fetch">
+    **Severity:** critical | **Confidence:** medium
+
+    Detects HTTP fetch sinks (`fetch(`, `http.Get(`, `http.Post(`, `axios.`, `requests.get/post`, `urllib`, `urlopen(`) near URL or input context terms, without an allowlist or trusted-host guard.
+
+    **Remediation:** Resolve remote targets through a strict allowlist and block private, loopback, and cloud metadata endpoints (`169.254.169.254`, `127.0.0.1`, `localhost`).
+
+    **Standards:** OWASP-ASVS-V4.3, OWASP-SSRF
+
+    ```text absent signals
+    allowlist | whitelist | isAllowedHost | isTrustedHost | privateRange | linklocal | metadata
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## SQL injection
+
+<AccordionGroup>
+  <Accordion title="Raw SQL query introduced — inject.sql.raw">
+    **Severity:** high | **Confidence:** medium
+
+    Detects string-built SQL statements using concatenation operators (`+`, `fmt.`, `sprintf`, f-strings, `${`, `%s`) in SELECT, INSERT, UPDATE, and DELETE patterns.
+
+    **Remediation:** Use parameterized queries or prepared statements for all dynamic SQL input. Never build query strings from user-supplied values.
+
+    **Standards:** OWASP-ASVS-V1.2, OWASP-SQL
+
+    ```text pattern
+    (?i)\b(select\b.+\bfrom\b|insert\b.+\binto\b|update\b.+\bset\b|delete\b.+\bfrom\b).*(\+|fmt\.|sprintf|f"|\$\{|%s)
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Command injection
+
+<AccordionGroup>
+  <Accordion title="Command execution introduced — inject.command.exec">
+    **Severity:** critical | **Confidence:** medium
+
+    Detects shell or command execution calls (`exec(`, `spawn(`, `system(`, `Runtime.getRuntime(`, `subprocess.`, `sh -c`, `bash -c`) near user input context terms.
+
+    **Remediation:** Avoid shell execution where possible and strictly separate arguments from user input. Use structured execution APIs that accept argument arrays.
+
+    **Standards:** OWASP-ASVS-V1.2, OWASP-Injection
+  </Accordion>
+</AccordionGroup>
+
+## Cross-site scripting
+
+<AccordionGroup>
+  <Accordion title="Unsafe HTML sink introduced — inject.xss.innerhtml">
+    **Severity:** high | **Confidence:** high
+
+    Detects unsafe HTML rendering sinks (`innerHTML`, `dangerouslySetInnerHTML`, `v-html`, `unsafeHTML`) in web files.
+
+    **Remediation:** Use safe DOM APIs, context-aware encoding, or framework sanitization primitives. For React, avoid `dangerouslySetInnerHTML` with unsanitized content.
+
+    **Standards:** OWASP-ASVS-V3.2, OWASP-XSS
+
+    ```text pattern
+    (?i)(innerHTML|dangerouslySetInnerHTML|v-html|unsafeHTML)
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Dynamic code evaluation and template injection
+
+<AccordionGroup>
+  <Accordion title="Dynamic code evaluation introduced — template.eval.dynamic">
+    **Severity:** critical | **Confidence:** high
+
+    Detects `eval(`, `new Function(`, `execjs`, and `vm.runIn` usage, which can execute arbitrary code when supplied with attacker-controlled input.
+
+    **Remediation:** Remove dynamic evaluation and replace it with explicit safe logic or a restricted parser.
+
+    **Standards:** OWASP-ASVS-V1.2, OWASP-Template
+
+    ```text pattern
+    (?i)(eval\(|new Function\(|execjs|vm\.runIn)
+    ```
+  </Accordion>
+
+  <Accordion title="Dynamic template execution introduced — template.ssti.dynamic">
+    **Severity:** high | **Confidence:** medium
+
+    Detects template engines (`template.New`, `Parse(`, `render_template_string`, `jinja2`, `Handlebars.compile`, `ejs.render`, `Mustache.render`) invoked near request-controlled input without trusted template source signals.
+
+    **Remediation:** Keep template source static and pass only data values into the rendering context. Do not derive template strings from user input.
+
+    **Standards:** OWASP-ASVS-V1.2, OWASP-Template
+  </Accordion>
+</AccordionGroup>
+
+## Unsafe deserialization
+
+<AccordionGroup>
+  <Accordion title="Unsafe deserialization introduced — inject.deserialize">
+    **Severity:** high | **Confidence:** medium
+
+    Detects deserialization of potentially untrusted data using `pickle.loads`, `yaml.load(`, `gob.NewDecoder`, `BinaryFormatter`, or `deserialize(`.
+
+    **Remediation:** Avoid native object deserialization for untrusted input. Use `yaml.safe_load` for YAML, validate payload shape before use, and prefer type-safe serialization formats.
+
+    **Standards:** OWASP-ASVS-V1.5, OWASP-Deserialization
+  </Accordion>
+</AccordionGroup>
+
+## Path traversal and file handling
+
+<AccordionGroup>
+  <Accordion title="Path traversal risk introduced — inject.traversal">
+    **Severity:** high | **Confidence:** medium
+
+    Detects filesystem operations (`ReadFile`, `WriteFile`, `os.Open`, `os.OpenFile`, `filepath.Join`, `path.Join`, `os.Create`) near path fragments or input variables, without path cleaning or safe-join signals.
+
+    **Remediation:** Normalize and validate filesystem paths before opening or writing files. Use `filepath.Clean`, `filepath.EvalSymlinks`, or equivalent to bound access within the intended directory.
+
+    **Standards:** OWASP-ASVS-V5.4, OWASP-File
+
+    ```text absent signals
+    filepath.Clean | path.Clean | filepath.Base | safeJoin | EvalSymlinks
+    ```
+  </Accordion>
+
+  <Accordion title="Archive extraction may allow Zip Slip — file.archive.zipslip">
+    **Severity:** high | **Confidence:** medium
+
+    Detects archive extraction (`zip.OpenReader`, `tar.NewReader`, `archive/zip`, `archive/tar`) near file write operations without nearby path normalization or boundary checks.
+
+    **Remediation:** Validate archive entry paths with `filepath.Clean`, `filepath.Rel`, and a destination boundary check (e.g., `strings.HasPrefix`) before extraction.
+
+    **Standards:** OWASP-ASVS-V5, OWASP-File
+  </Accordion>
+
+  <Accordion title="File upload introduced without validation signals — inject.upload.validation">
+    **Severity:** medium | **Confidence:** medium
+
+    Detects file upload handling (`multipart`, `FormFile`, `IFormFile`, `request.files`, `UploadFile`, `ParseMultipartForm`) near storage operations without validation signals for MIME type, extension, size, or scanning.
+
+    **Remediation:** Validate MIME type, extension, size, storage path, and scanning requirements before accepting uploads.
+
+    **Standards:** OWASP-ASVS-V5.2, OWASP-File
+  </Accordion>
+
+  <Accordion title="Upload validation step removed — file.upload.validation.deleted">
+    **Severity:** high | **Confidence:** medium
+
+    Detects deletion of extension, MIME, size, or scanning validation steps from upload handling paths.
+
+    <Warning>
+      This is a regression rule that targets `deleted` lines. It fires when existing upload validation is removed.
+    </Warning>
+
+    **Remediation:** Restore upload validation for extension, content type, file signature, size, and scanning before storage.
+
+    **Standards:** OWASP-ASVS-V5.2, OWASP-File
+  </Accordion>
+</AccordionGroup>
+
+## Transport and CORS
+
+<AccordionGroup>
+  <Accordion title="TLS verification disabled — inject.tls.disable">
+    **Severity:** critical | **Confidence:** high
+
+    Detects explicit disabling of TLS verification for outbound connections (`InsecureSkipVerify: true`, `rejectUnauthorized: false`, `verify = False`), applied to code and config files.
+
+    **Remediation:** Keep TLS verification enabled. Pin trust anchors explicitly only when a documented exception exists with compensating controls.
+
+    **Standards:** OWASP-ASVS-V9.1, OWASP-Transport
+
+    ```text pattern
+    (?i)(InsecureSkipVerify\s*:\s*true|rejectUnauthorized\s*:\s*false|verify\s*=\s*False)
+    ```
+  </Accordion>
+
+  <Accordion title="Wildcard CORS with credentials introduced — inject.cors.wildcard">
+    **Severity:** high | **Confidence:** high
+
+    Detects `credentials: true` or `AllowCredentials: true` combined with a wildcard CORS origin in the same context.
+
+    **Remediation:** Use an explicit origin allowlist when credentials are enabled. Wildcard origins are incompatible with credentialed cross-origin requests.
+
+    **Standards:** OWASP-ASVS-V3.4, OWASP-CORS
+  </Accordion>
+</AccordionGroup>
+
+## Sensitive data disclosure
+
+<AccordionGroup>
+  <Accordion title="Sensitive data logging introduced — inject.logging.secret">
+    **Severity:** medium | **Confidence:** medium
+
+    Detects log or print calls referencing tokens, secrets, passwords, authorization values, or cookies.
+
+    **Remediation:** Remove sensitive values from logs and keep structured logging fields scrubbed by default. Use redaction middleware or structured logging libraries that support field masking.
+
+    **Standards:** OWASP-ASVS-V8, OWASP-Logging
+
+    ```text pattern
+    (?i)(log\.|print\(|console\.|logger\.).*(token|secret|password|authorization|cookie)
+    ```
+  </Accordion>
+
+  <Accordion title="Stack trace exposure introduced — inject.stacktrace">
+    **Severity:** medium | **Confidence:** medium
+
+    Detects stack trace exposure to clients via `stacktrace`, `printStackTrace`, `traceback`, `err.stack`, or `debug: true` in code and config files.
+
+    **Remediation:** Return generic client errors and keep stack traces in protected internal logs only.
+
+    **Standards:** OWASP-ASVS-V10, OWASP-Errors
+  </Accordion>
+</AccordionGroup>
+
+## Data flow analysis
+
+<Tip>
+  Mavetis includes semantic data flow rules that track tainted values from request sources to sensitive sinks. These rules (`semantic.ssrf.flow`, `semantic.sql.flow`, `semantic.command.flow`, `semantic.traversal.flow`, `semantic.idor.flow`, `semantic.template.flow`) operate across Go and JavaScript codebases and are listed in the compliance matrix via `mavetis rules matrix`.
+</Tip>

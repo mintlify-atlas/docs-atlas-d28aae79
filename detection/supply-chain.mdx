@@ -1,0 +1,181 @@
+---
+title: "Supply chain security"
+description: "Detection of dependency and build pipeline security risks."
+---
+
+Mavetis treats dependency trust changes as policy events. Supply chain rules cover dependency sources, version constraints, lockfile integrity, CI workflow security, and lifecycle script exposure.
+
+<Note>
+  Supply chain rules scope to manifest files (`package.json`, `go.mod`, `Cargo.toml`, etc.), lockfiles, and CI workflow definitions. Rules do not scan general source files unless the specific file type is listed in the rule's path scope.
+</Note>
+
+## Dependency sources and version pinning
+
+<AccordionGroup>
+  <Accordion title="Remote or git-based dependency source introduced — supply.remote.dependency">
+    **Severity:** high | **Confidence:** high
+
+    Detects dependencies pulled from remote URLs or mutable git references (`git+https://`, `git+ssh://`, GitHub shorthand, `git@github.com`, direct archive URLs) added to manifest files.
+
+    **Remediation:** Prefer registry releases with pinned versions. Require additional code review for any dependency added from a direct git or URL source.
+
+    **Standards:** OWASP-ASVS-V14, OWASP-SupplyChain
+
+    ```text pattern
+    (?i)(git\+https://|git\+ssh://|https://.+\.(tgz|zip)|github:|git@github\.com|@\s+git\+)
+    ```
+  </Accordion>
+
+  <Accordion title="Mutable CI action reference introduced — supply.action.unpinned">
+    **Severity:** medium | **Confidence:** high
+
+    Detects GitHub Actions steps that reference a mutable tag (`main`, `master`, or `latest`) instead of an immutable commit SHA.
+
+    **Remediation:** Pin CI actions to immutable commit SHAs or reviewed, tagged releases to prevent supply chain substitution.
+
+    **Standards:** OWASP-ASVS-V14, OWASP-SupplyChain
+
+    ```text pattern
+    (?i)uses:\s*[^@\s]+@(main|master|latest)
+    ```
+  </Accordion>
+</AccordionGroup>
+
+<Tip>
+  Additional rules `supply.version.floating`, `supply.registry.public`, `supply.replace.remote`, and `supply.typosquat` cover floating semver ranges, private-to-public registry drift, Go `replace` directive abuse, and typosquatting patterns respectively. Use `mavetis rules list` to see the full active rule set.
+</Tip>
+
+## Lockfile integrity
+
+<AccordionGroup>
+  <Accordion title="Dependency lockfile removed — supply.lock.deleted">
+    **Severity:** medium | **Confidence:** medium
+
+    Detects deletion of lockfiles from the diff: `go.sum`, `package-lock.json`, `bun.lockb`, `bun.lock`, `pnpm-lock.yaml`, `yarn.lock`, `Cargo.lock`, `Pipfile.lock`.
+
+    **Remediation:** Keep lockfiles committed so dependency resolution stays reviewable and reproducible. Do not delete lockfiles as part of a dependency update without a corresponding re-generation.
+
+    **Standards:** OWASP-ASVS-V14, OWASP-SupplyChain
+  </Accordion>
+
+  <Accordion title="Dependency integrity hash removed — supply.integrity.deleted">
+    **Severity:** high | **Confidence:** high
+
+    Detects deletion of integrity or resolved-hash fields (`integrity`, `resolved`, `sha512`, `sha256`) from lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `Pipfile.lock`).
+
+    **Remediation:** Preserve integrity metadata so package provenance and repeatability remain reviewable. Integrity fields removed from lockfiles may indicate tampering or an incomplete update.
+
+    **Standards:** OWASP-ASVS-V14, OWASP-SupplyChain
+  </Accordion>
+</AccordionGroup>
+
+## Install-time scripts
+
+<AccordionGroup>
+  <Accordion title="Install-time script introduced — supply.postinstall">
+    **Severity:** medium | **Confidence:** high
+
+    Detects `postinstall`, `preinstall`, or `prepare` lifecycle script hooks added to manifest files.
+
+    **Remediation:** Avoid install hooks for untrusted dependencies and require code review for all lifecycle scripts. Correlate with the `supply.lifecycle.correlation` capability to flag cases where a lifecycle script and a new dependency land in the same branch.
+
+    **Standards:** OWASP-ASVS-V14, OWASP-SupplyChain
+
+    ```text pattern
+    (?i)(postinstall|preinstall|prepare)
+    ```
+  </Accordion>
+
+  <Accordion title="Direct shell download execution introduced — supply.exec.workflow">
+    **Severity:** critical | **Confidence:** high
+
+    Detects shell pipeline patterns that download and execute remote content (`curl ... | sh`, `wget ... | bash`, etc.) in workflow files, shell scripts, and Dockerfiles.
+
+    **Remediation:** Pin remote artifacts, verify integrity checksums, and avoid piping network content directly into a shell interpreter.
+
+    **Standards:** OWASP-ASVS-V14, OWASP-SupplyChain
+
+    ```text pattern
+    (?i)(curl|wget).*(\||>).*?(sh|bash|zsh)
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## CI workflow security
+
+<AccordionGroup>
+  <Accordion title="CI workflow secret exposure introduced — supply.workflow.secret">
+    **Severity:** high | **Confidence:** high
+
+    Detects `echo`, `print`, or `export` statements referencing secrets, tokens, passwords, or keys inside CI workflow definition files.
+
+    **Remediation:** Keep CI secrets masked, avoid printing them, and scope them to the minimum required job step.
+
+    **Standards:** OWASP-ASVS-V14, OWASP-Secrets
+
+    ```text pattern
+    (?i)(echo|print|export).*(secret|token|password|key)
+    ```
+  </Accordion>
+
+  <Accordion title="Overbroad workflow permissions introduced — supply.workflow.permissions">
+    **Severity:** high | **Confidence:** high
+
+    Detects `write-all` or broad individual permission grants (`contents: write`, `packages: write`, `id-token: write`) added to CI workflow files.
+
+    **Remediation:** Reduce workflow permissions to the minimum required for the specific job. Prefer `contents: read` by default and grant write permissions only where necessary.
+
+    **Standards:** OWASP-ASVS-V14, OWASP-SupplyChain
+
+    ```text pattern
+    (?i)(permissions:\s*write-all|contents:\s*write|packages:\s*write|id-token:\s*write)
+    ```
+  </Accordion>
+
+  <Accordion title="pull_request_target workflow introduced — supply.workflow.pulltarget">
+    **Severity:** high | **Confidence:** high
+
+    Detects the `pull_request_target` trigger added to CI workflow files. This trigger executes in the base repository context with write access, which can expose secrets to untrusted fork code.
+
+    **Remediation:** Use `pull_request` where possible. When `pull_request_target` is required, isolate privileged jobs from any step that checks out or executes fork code.
+
+    **Standards:** OWASP-ASVS-V14, OWASP-SupplyChain
+
+    ```text pattern
+    (?i)pull_request_target
+    ```
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+  `pull_request_target` combined with a fork checkout is a common vector for CI secret exfiltration. Mavetis flags the trigger introduction itself — review the full workflow for unsafe fork code execution before merging.
+</Warning>
+
+## Package trust policies
+
+Mavetis supports three supply-chain policy controls in `.mavetis.yaml` for allowlist and denylist enforcement:
+
+```yaml .mavetis.yaml
+supply:
+  allow-packages:
+    - '@company/*'
+  deny-packages:
+    - left-pad
+    - event-stream
+  trusted-registries:
+    - registry.company.local
+```
+
+- **`supply.allow-packages`** — Only packages matching the listed patterns are permitted. Additions outside the allowlist produce a finding.
+- **`supply.deny-packages`** — Packages matching the listed names are blocked unconditionally.
+- **`supply.trusted-registries`** — Registries outside the listed allowlist trigger a `supply.registry.public` finding when a private-to-public drift is detected.
+
+<Tip>
+  Combine `supply.trusted-registries` with the registry trust drift detection capability to alert when dependencies move from a private registry to a public one in the same branch.
+</Tip>
+
+## Manifest without lockfile drift
+
+When a manifest file changes in a branch but no corresponding lockfile change appears in the same diff, Mavetis flags a manifest-without-lockfile drift condition. This ensures dependency resolution changes are always reviewed alongside their locked state.
+
+Use `mavetis rules list --category supply` to view all active supply chain rules in your current configuration.

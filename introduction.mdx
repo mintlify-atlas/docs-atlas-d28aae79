@@ -1,0 +1,119 @@
+---
+title: "Introduction"
+description: "Mavetis is a privacy-first, air-gapped security analysis tool for Git workflows."
+---
+
+Mavetis performs static security analysis on Git diffs — staged changes, branch comparisons, and merge candidates — entirely on your machine. It requires no account, sends no data externally, and leaves no telemetry behind.
+
+<Note>
+  Mavetis operates with complete network isolation. No cloud services, no third-party runtime libraries, no telemetry, and no authentication requirements. Every finding is produced locally from pattern matching and static analysis on the diff you provide.
+</Note>
+
+## What Mavetis is
+
+Most security scanners operate on the full repository. Mavetis operates on what changed. It reads the Git diff and evaluates only the lines that were added, removed, or modified — giving you fast, focused feedback on the security implications of each change rather than a flood of pre-existing noise.
+
+This approach makes Mavetis particularly effective in two situations:
+
+- **Pre-commit and pre-push review**: Catch regressions and new vulnerabilities before they land, not after.
+- **Pull request enforcement**: Block merges that introduce blocking findings or weaken existing security controls, scoped to the exact diff being reviewed.
+
+## Core value proposition
+
+Traditional whole-repository scanners re-evaluate code that hasn't changed. Mavetis treats the Git diff as the unit of analysis, which means:
+
+- **No false positives from existing code**: Only changed lines are evaluated.
+- **Regression detection as a first-class signal**: Deleted authentication middleware, removed rate limits, and weakened security controls are flagged with the same priority as newly introduced vulnerabilities.
+- **Deterministic results**: The pure Go standard library implementation produces consistent, reproducible output across machines and environments.
+
+## Key capabilities
+
+<CardGroup cols={2}>
+  <Card title="Regression detection" icon="shield-halved" href="/detection/regression">
+    Catches deleted authentication middleware, removed rate limits, weakened cookies, bcrypt cost reductions, and MFA requirement removal.
+  </Card>
+  <Card title="Secrets and cryptography" icon="key" href="/detection/secrets-and-crypto">
+    Finds exposed cloud credentials, private keys, weak algorithms, IV reuse, verification bypass, and key confusion attacks.
+  </Card>
+  <Card title="Injection and input validation" icon="bug" href="/detection/injection">
+    Detects SSRF, SQL injection, XSS, path traversal, unsafe deserialization, SSTI, and data flow from request sources to sensitive sinks.
+  </Card>
+  <Card title="Supply chain security" icon="link" href="/detection/supply-chain">
+    Flags version pinning violations, install-time script execution, registry trust drift, lockfile inconsistency, and typosquatting patterns.
+  </Card>
+  <Card title="Access control" icon="lock" href="/detection/access-control">
+    Identifies authentication bypass, JWT flaws, OAuth weaknesses, IDOR patterns, session fixation, and authorization scope filter removal.
+  </Card>
+  <Card title="Configuration" icon="gear" href="/configuration/overview">
+    Profiles, trust zones, custom YAML rules, repository security snapshots, and allowlists tailored to your team's policy.
+  </Card>
+</CardGroup>
+
+## Capability layers
+
+### Regression core
+
+Mavetis treats security weakening as a first-class signal in Git diffs — not only newly introduced dangerous code. It detects:
+
+- **Security downgrade detection**: SameSite weakening, cookie and token lifetime growth, bcrypt cost reduction, rate-limit threshold increases, timeout expansion, and MFA weakening.
+- **Config drift detection**: Debug mode activation, non-production environment fallbacks, wildcard CORS, weakened CSP, legacy TLS configuration, and privileged container settings.
+- **Observability leak detection**: Request body logging, authorization material leakage, PII in telemetry, raw error serialization, and sensitive tracing attributes.
+
+### Policy layer
+
+Mavetis operates as a policy-aware diff review layer with configurable rule profiles and trust zones:
+
+- **Rule profiles**: `auth`, `fintech`, `backend`, and `frontend` review modes activate different rule families depending on the engineering surface under review.
+- **Trust zones**: `zones.critical` and `zones.restricted` path groups automatically raise severity and tighten blocking thresholds for sensitive directories.
+- **Policy metadata in output**: Text, JSON, and SARIF outputs include the active policy context so CI systems can distinguish policy escalation from the original detector severity.
+
+### Boundary enforcement
+
+Mavetis enforces architectural trust boundaries directly on changed lines:
+
+- **Permission boundary rules**: Built-in detection for public routes importing internal admin code, UI layers importing auth or security helpers, and public surfaces reaching privileged services.
+- **Typed custom rule DSL**: `forbiddenImport`, `deletedLineGuard`, `forbiddenEnv`, `requiredMiddleware`, `requiredCall`, `configKeyConstraint`, and `pathBoundary`.
+- **Diff-bounded evaluation**: Typed policies stay local to changed files and changed hunks, avoiding full repository graph traversal.
+
+### Supply-chain trust
+
+Mavetis treats dependency trust changes as policy events:
+
+- Alerts when dependency additions and install-time scripts land in the same branch.
+- Detects private-to-public registry moves and registries outside the configured trust allowlist.
+- Supports `supply.allow-packages`, `supply.deny-packages`, and `supply.trusted-registries` policies.
+- Flags manifest changes that land without lockfile review in the same branch.
+
+### Security intent and snapshots
+
+- **Security intent mismatch detection**: Flags security-named functions whose changed logic no longer reflects their declared protective purpose.
+- **Repository security snapshots**: `mavetis rules snapshot` generates opt-in baselines from current security-sensitive code; `snapshot.path` enforces them during review, bounded to changed hunks.
+
+## Security architecture guarantees
+
+Mavetis is designed for environments where code must never leave the machine — air-gapped networks, regulated industries, and teams with strict data residency requirements.
+
+| Guarantee | Detail |
+|-----------|--------|
+| No third-party dependencies | Pure Go standard library. No external modules at runtime. |
+| No network calls | Zero cloud service dependencies during analysis. |
+| No account required | No authentication, registration, or license key. |
+| No telemetry | No usage data, error reporting, or analytics collected. |
+| No AI components | No machine learning or inference. All detection is deterministic pattern matching. |
+| Cryptographically verified installs | Installation packages are checksum-verified before placement. |
+| Sensitive data redaction | Findings automatically redact matched secrets and credential values. |
+
+<Tip>
+  For CI/CD enforcement, use `mavetis ci` with `--format sarif` or `--format json`. SARIF output integrates directly with GitHub Advanced Security, GitLab, and other security platforms. See the [CI/CD integration guide](/integrations/ci-cd) for setup instructions.
+</Tip>
+
+## Get started
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Mavetis on macOS, Linux, or Windows. One command, no dependencies.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first security review in under a minute.
+  </Card>
+</CardGroup>

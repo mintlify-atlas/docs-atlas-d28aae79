@@ -1,0 +1,253 @@
+---
+title: "mavetis ci"
+description: "Optimized security analysis for continuous integration environments."
+---
+
+## Synopsis
+
+```bash
+mavetis ci [flags]
+```
+
+`mavetis ci` runs the same security analysis engine as `mavetis review` but is tuned for CI/CD pipelines. The key behavioral differences are:
+
+- The internal mode is set to `"ci"` rather than `"review"`, which is reflected in report metadata and output.
+- When `--base` is not provided, it defaults to `main` automatically rather than requiring the flag.
+
+All other flags, output formats, exit codes, and environment variable controls are identical to `mavetis review`.
+
+## Flags
+
+<ParamField query="--base" type="string" default="main">
+  Base branch or ref to diff against. Defaults to `main` when not specified. Override this if your repository uses a different default branch name (e.g., `master`, `develop`).
+</ParamField>
+
+<ParamField query="--head" type="string">
+  Head branch or ref. When omitted, defaults to the current `HEAD`. Requires `--base`.
+</ParamField>
+
+<ParamField query="--format" type="string" default="text">
+  Output format. Accepted values: `text`, `json`, `sarif`. Use `json` or `sarif` in CI environments for machine-readable results.
+</ParamField>
+
+<ParamField query="--severity" type="string" default="low">
+  Minimum severity level to include in output. Accepted values: `low`, `medium`, `high`, `critical`.
+</ParamField>
+
+<ParamField query="--fail-on" type="string" default="high">
+  Severity threshold that causes a non-zero exit code. Accepted values: `low`, `medium`, `high`, `critical`.
+</ParamField>
+
+<ParamField query="--profile" type="string">
+  Rule profile to activate. Accepted values: `auth`, `fintech`, `backend`, `frontend`. When omitted, all rule families are active.
+</ParamField>
+
+<ParamField query="--config" type="string">
+  Path to a configuration file. Defaults to `.mavetis.yaml` or `.mavetis.yml` in the current working directory.
+</ParamField>
+
+<ParamField query="--rules" type="string">
+  Path to a custom rules YAML file merged with built-in rules.
+</ParamField>
+
+<ParamField query="--path" type="string">
+  Limit analysis to files matching this glob pattern.
+</ParamField>
+
+<ParamField query="--explain" type="bool" default="false">
+  Include finding reasons in `text` output.
+</ParamField>
+
+## CI-specific behavior
+
+When `--base` is omitted, `mavetis ci` automatically sets it to `main`. This means the simplest invocation in a pipeline that targets the `main` branch requires no flags at all:
+
+```bash
+mavetis ci
+```
+
+The report metadata records `mode: ci`, which distinguishes CI runs from local developer reviews in downstream tooling and dashboards.
+
+## Pipeline examples
+
+<Tabs>
+  <Tab title="GitHub Actions">
+    ### JSON output uploaded as artifact
+
+    ```yaml
+    name: Security Review
+    on: [pull_request]
+
+    jobs:
+      mavetis:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+
+          - name: Install Mavetis
+            run: curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+
+          - name: Run security analysis
+            run: mavetis ci --base main --format json --profile fintech > results.json
+
+          - name: Upload results
+            uses: actions/upload-artifact@v4
+            if: always()
+            with:
+              name: mavetis-results
+              path: results.json
+    ```
+
+    ### SARIF upload to GitHub code scanning
+
+    ```yaml
+    name: Security Review
+    on: [pull_request]
+
+    jobs:
+      mavetis:
+        runs-on: ubuntu-latest
+        permissions:
+          security-events: write
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+
+          - name: Install Mavetis
+            run: curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+
+          - name: Run security analysis
+            run: mavetis ci --base main --format sarif > mavetis.sarif
+            continue-on-error: true
+
+          - name: Upload SARIF
+            uses: github/codeql-action/upload-sarif@v3
+            with:
+              sarif_file: mavetis.sarif
+    ```
+
+    ### Fail the build on high-severity findings
+
+    ```yaml
+    - name: Run security analysis
+      run: mavetis ci --base main --fail-on high --profile auth
+    ```
+  </Tab>
+  <Tab title="GitLab CI">
+    ### Basic pipeline stage
+
+    ```yaml
+    security:mavetis:
+      stage: test
+      image: alpine:latest
+      before_script:
+        - apk add --no-cache curl
+        - curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+      script:
+        - mavetis ci --base main --format json --profile fintech | tee results.json
+      artifacts:
+        when: always
+        paths:
+          - results.json
+    ```
+
+    ### SARIF report for GitLab Security Dashboard
+
+    ```yaml
+    security:mavetis:
+      stage: test
+      image: alpine:latest
+      before_script:
+        - apk add --no-cache curl
+        - curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+      script:
+        - mavetis ci --base main --format sarif > gl-sast-report.json || true
+      artifacts:
+        reports:
+          sast: gl-sast-report.json
+    ```
+
+    ### Block merge on findings
+
+    ```yaml
+    security:mavetis:
+      stage: test
+      script:
+        - mavetis ci --base $CI_DEFAULT_BRANCH --fail-on high --profile backend
+      only:
+        - merge_requests
+    ```
+  </Tab>
+</Tabs>
+
+## Output examples
+
+### JSON output
+
+```json
+{
+  "meta": {
+    "mode": "ci",
+    "base": "main",
+    "head": "HEAD",
+    "profile": "fintech"
+  },
+  "findings": [
+    {
+      "id": "auth.session.fixation",
+      "title": "Session fixation vulnerability",
+      "severity": "high",
+      "category": "auth",
+      "file": "src/auth/session.go",
+      "line": 42,
+      "effective_fail_on": "low"
+    }
+  ],
+  "summary": {
+    "total": 1,
+    "high": 1
+  }
+}
+```
+
+### SARIF output structure
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "mavetis",
+          "rules": []
+        }
+      },
+      "results": []
+    }
+  ]
+}
+```
+
+## Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | No blocking findings; analysis completed successfully. |
+| `1` | One or more findings met or exceeded the `--fail-on` severity threshold. |
+| `2` | Usage or runtime error (invalid flags, missing git repo, parse failure, etc.). |
+
+## Environment variables
+
+| Variable | Effect |
+|----------|--------|
+| `NO_COLOR` | Set to any value to disable ANSI color in `text` output. |
+| `FORCE_COLOR` | Set to any value to force ANSI color even when stdout is not a terminal. |
+
+<Tip>
+In most CI environments stdout is not a terminal, so ANSI codes are suppressed automatically unless `FORCE_COLOR` is set. For human-readable logs in CI, `text` format works well. For downstream tooling or dashboards, prefer `json` or `sarif`.
+</Tip>

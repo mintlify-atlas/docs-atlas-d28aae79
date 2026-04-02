@@ -1,0 +1,293 @@
+---
+title: "Regression detection"
+description: "Detection of removed or weakened security controls."
+---
+
+Mavetis treats security weakening as a first-class signal in Git diffs — not only newly introduced dangerous code. Regression rules target `deleted` lines, weakened config values, and downgraded policy settings to catch changes that silently reduce security posture.
+
+<Note>
+  Regression rules operate across three categories: security downgrade detection, configuration drift, and observability leaks. All three are active by default and covered by the `auth`, `fintech`, and `backend` profiles.
+</Note>
+
+## Security downgrade detection
+
+These rules detect changes that materially weaken existing security controls rather than introduce new vulnerabilities.
+
+<AccordionGroup>
+  <Accordion title="SameSite cookie protection downgraded — session.cookie.samesite">
+    **Severity:** medium | **Confidence:** medium | **Target:** any
+
+    Detects `SameSite=None` being set on cookies in web and config files. Downgrading from `Lax` or `Strict` to `None` removes cross-site request protection.
+
+    **Remediation:** Use `SameSite=Lax` or `SameSite=Strict` for authenticated cookies unless a documented cross-site flow requires otherwise.
+
+    **Standards:** OWASP-ASVS-V3.4, OWASP-Session
+  </Accordion>
+
+  <Accordion title="Secure cookie flag downgraded — session.cookie.secure">
+    **Severity:** high | **Confidence:** high | **Target:** any
+
+    Detects `secure = false`, `secure = 0`, or `secure = nil` applied to cookie configuration.
+
+    **Remediation:** Keep session cookies restricted to HTTPS by enforcing the `Secure` attribute for all authenticated cookies.
+
+    **Standards:** OWASP-ASVS-V3.4, OWASP-Session
+  </Accordion>
+
+  <Accordion title="Session timeout or expiry control removed — session.timeout.deleted">
+    **Severity:** high | **Confidence:** medium | **Target:** deleted
+
+    Detects deletion of timeout, expiry, or TTL controls (`maxAge`, `idleTimeout`, `sessionTimeout`, `expiresIn`, `expiration`, `expiry`, `ttl`) near session or token context.
+
+    **Remediation:** Restore idle and absolute timeout controls for sessions and long-lived authentication tokens.
+
+    **Standards:** OWASP-ASVS-V3.3, OWASP-Session
+  </Accordion>
+
+  <Accordion title="Authentication rate limiting removed — auth.ratelimit.deleted">
+    **Severity:** high | **Confidence:** medium | **Target:** deleted
+
+    Detects deletion of rate limiters, lockout guards, or attempt thresholds (`rateLimit`, `rate_limit`, `limiter`, `throttle`, `maxAttempts`, `tooManyRequests`, `lockout`) near authentication flow context.
+
+    **Remediation:** Restore rate limiting or lockout controls around login, password reset, OTP, and MFA verification endpoints.
+
+    **Standards:** OWASP-ASVS-V7.2, OWASP-Abuse-Prevention
+  </Accordion>
+
+  <Accordion title="MFA requirement disabled or made optional — auth.mfa.disabled">
+    **Severity:** critical | **Confidence:** high | **Target:** added
+
+    Detects configuration changes that disable MFA enforcement or make it optional (`requireMFA = false`, `mfaRequired = false`, `skipMFA`, `disableMFA`, `mfaOptional`, `optionalMFA`).
+
+    **Remediation:** Keep MFA enforcement explicit on protected flows and remove optional or bypass behavior from production paths.
+
+    **Standards:** OWASP-ASVS-V3.1, OWASP-Authentication
+  </Accordion>
+
+  <Accordion title="MFA verification step removed — auth.mfa.deleted">
+    **Severity:** critical | **Confidence:** medium | **Target:** deleted
+
+    Detects deletion of MFA, OTP, TOTP, or WebAuthn verification steps near verification context terms (`verify`, `challenge`, `require`, `validate`, `check`).
+
+    **Remediation:** Restore the MFA challenge and verification path before allowing the protected flow to complete.
+
+    **Standards:** OWASP-ASVS-V3.1, OWASP-Authentication
+  </Accordion>
+
+  <Accordion title="Refresh token rotation removed — token.refresh.rotation.deleted">
+    **Severity:** high | **Confidence:** medium | **Target:** deleted
+
+    Detects deletion of refresh token rotation or revocation steps (`rotateRefresh`, `refresh.*rotate`, `revoke.*refresh`, `delete.*refresh`, `invalidate.*refresh`).
+
+    **Remediation:** Rotate refresh tokens on use and revoke the previous token to reduce replay risk.
+
+    **Standards:** OWASP-ASVS-V3.5, OWASP-Authentication
+  </Accordion>
+
+  <Accordion title="Single-use token enforcement removed — session.token.singleuse.deleted">
+    **Severity:** high | **Confidence:** medium | **Target:** deleted
+
+    Detects deletion of token consumption or single-use invalidation paths (`consumeToken`, `markUsed`, `usedAt`, `consumedAt`, `invalidate.*token`) near password reset, invite, or recovery token context.
+
+    **Remediation:** Keep reset and invitation tokens single-use and invalidate them immediately after successful redemption.
+
+    **Standards:** OWASP-ASVS-V3, OWASP-Authentication
+  </Accordion>
+
+  <Accordion title="Authorization role check removed — auth.role.deleted">
+    **Severity:** critical | **Confidence:** high | **Target:** deleted
+
+    Detects deletion of role or permission enforcement calls (`requireRole`, `hasRole`, `authorize`, `permission`, `rbac`, `scope`, `can()`).
+
+    **Remediation:** Restore the deleted role check or add an equivalent permission validation before the protected action.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-Authorization
+  </Accordion>
+
+  <Accordion title="Ownership or tenant check removed — auth.owner.deleted">
+    **Severity:** critical | **Confidence:** high | **Target:** deleted
+
+    Detects deletion of ownership, organization, or tenant isolation checks (`owner`, `ownership`, `tenant`, `organization`, `orgId`, `workspace`, `accountId`, `belongsTo`).
+
+    **Remediation:** Restore tenant and ownership validation before the resource lookup or mutation executes.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-Authorization
+  </Accordion>
+
+  <Accordion title="Signature verification removed — crypto.verify.deleted">
+    **Severity:** critical | **Confidence:** medium | **Target:** deleted
+
+    Detects deletion of signature, MAC, or token verification calls (`verify`, `checkSignature`, `validateSignature`, `ParseWithClaims`, `rsa.Verify`, `ecdsa.Verify`, `hmac.Equal`).
+
+    **Remediation:** Restore verification before trusting the artifact, payload, or peer.
+
+    **Standards:** OWASP-ASVS-V6.2, OWASP-Crypto
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+  Bcrypt cost reduction, cookie lifetime growth, and rate-limit threshold increases are tracked through `branch.guard.regression`, `branch.scope.regression`, and `branch.token.regression` — diff-bounded regression rules in the compliance matrix. Use `mavetis rules matrix` to verify their coverage status.
+</Warning>
+
+## Configuration drift
+
+These rules detect deployable configuration changes that disable production-grade protections.
+
+<AccordionGroup>
+  <Accordion title="Debug mode enabled in executable configuration — config.debug.enabled">
+    **Severity:** high | **Confidence:** high | **Target:** added
+
+    Detects `debug = true`, `app_debug = 1`, `debug_mode = on`, or `debug: true` in configuration and deployment files.
+
+    **Remediation:** Keep debug features disabled in production-facing environments and gate diagnostics behind protected internal workflows.
+
+    **Standards:** OWASP-ASVS-V1.14, OWASP-Config
+
+    ```text pattern
+    (?i)(^|\s)(debug|app_debug|debug_mode)\s*[:=]\s*(true|1|on)|debug\s*:\s*true
+    ```
+  </Accordion>
+
+  <Accordion title="Production environment downgraded or weakened — config.env.production">
+    **Severity:** high | **Confidence:** medium | **Target:** added
+
+    Detects `NODE_ENV`, `APP_ENV`, or `ENVIRONMENT` being set to `development`, `dev`, `test`, or `local`, or development fallbacks in production-relevant paths.
+
+    **Remediation:** Keep production mode explicit and avoid development or local fallbacks in deployable runtime configuration.
+
+    **Standards:** OWASP-ASVS-V1.14, OWASP-Config
+
+    ```text pattern
+    (?i)(node_env|app_env|environment)\s*[:=]\s*["']?(development|dev|test|local)["']?|process\.env\.NODE_ENV\s*\|\|\s*["'](development|dev|test|local)["']
+    ```
+  </Accordion>
+
+  <Accordion title="Wildcard CORS origin introduced in configuration — config.cors.wildcard">
+    **Severity:** high | **Confidence:** high | **Target:** added
+
+    Detects wildcard origin values (`*`) in CORS configuration settings of config and deployment files.
+
+    **Remediation:** Use explicit trusted origins and keep cross-origin policy reviewable in deployable configuration.
+
+    **Standards:** OWASP-ASVS-V14.4, OWASP-CORS
+  </Accordion>
+
+  <Accordion title="Content Security Policy disabled or weakened — config.csp.disabled">
+    **Severity:** high | **Confidence:** medium | **Target:** added
+
+    Detects `disableCSP`, `csp = false`, `contentSecurityPolicy = false`, `unsafe-inline`, `unsafe-eval` in CSP headers, or `csp_header off` in configuration files.
+
+    **Remediation:** Keep CSP enabled and avoid `unsafe-inline` or `unsafe-eval` in production policies unless a reviewed exception exists.
+
+    **Standards:** OWASP-ASVS-V14.4, OWASP-CSP
+  </Accordion>
+
+  <Accordion title="Legacy TLS or HTTPS enforcement downgrade introduced — config.tls.legacy">
+    **Severity:** critical | **Confidence:** high | **Target:** added
+
+    Detects TLS 1.0 or 1.1 enablement, `httpsOnly = false`, `force_ssl off`, or `ssl_redirect = false` in configuration and deployment files.
+
+    **Remediation:** Require TLS 1.2 or higher and keep HTTPS enforcement enabled for production-facing services.
+
+    **Standards:** OWASP-ASVS-V9.1, OWASP-Transport
+
+    ```text pattern
+    (?i)(tlsv1(\.0|\.1)?|versiontls10|versiontls11|min[_-]?tls\s*[:=]\s*1\.[01]|ssl_protocols\s+tlsv1|httpsOnly\s*[:=]\s*false|force_ssl\s+off|ssl_redirect\s*[:=]\s*false)
+    ```
+  </Accordion>
+
+  <Accordion title="Privileged container execution introduced — config.container.privileged">
+    **Severity:** critical | **Confidence:** high | **Target:** added
+
+    Detects `privileged: true`, `cap_add: ALL`, `allowPrivilegeEscalation: true`, or equivalent settings in Kubernetes manifests, Compose files, and other deployment configuration.
+
+    **Remediation:** Run containers with the minimum privileges required and avoid privileged mode or `ALL` capabilities.
+
+    **Standards:** OWASP-ASVS-V1.14, OWASP-Container
+  </Accordion>
+</AccordionGroup>
+
+## Observability leaks
+
+These rules detect logging and telemetry patterns that can expose sensitive security or personal data.
+
+<AccordionGroup>
+  <Accordion title="Request body logging introduced — observe.request.body">
+    **Severity:** high | **Confidence:** high | **Target:** added
+
+    Detects log, print, or trace calls that emit `request.body`, `req.body`, `payload`, `ctx.Body`, or `RawBody`.
+
+    **Remediation:** Remove body logging or replace it with explicit field allowlists and redaction before emitting telemetry.
+
+    **Standards:** OWASP-ASVS-V8.1, OWASP-Logging
+
+    ```text pattern
+    (?i)(log\.|logger\.|console\.|print\(|fmt\.(Print|Printf)|zap\.|slog\.|trace\.|span\.).*(request\.body|req\.body|body\b|payload\b|ctx\.Body|RawBody)
+    ```
+  </Accordion>
+
+  <Accordion title="Authentication material logged or traced — observe.auth.material">
+    **Severity:** critical | **Confidence:** high | **Target:** added
+
+    Detects log or trace calls emitting tokens, cookies, authorization headers, JWTs, session IDs, API keys, or secrets.
+
+    **Remediation:** Keep authentication material out of logs and traces and emit only scrubbed identifiers when operationally required.
+
+    **Standards:** OWASP-ASVS-V8.1, OWASP-Logging
+  </Accordion>
+
+  <Accordion title="PII logging introduced — observe.pii">
+    **Severity:** high | **Confidence:** medium | **Target:** added
+
+    Detects log or trace calls emitting personal data such as email, phone, mobile, address, SSN, national ID, passport number, session ID, or customer ID.
+
+    **Remediation:** Keep personal data out of logs and traces, or replace it with irreversible tokens and approved redaction methods.
+
+    **Standards:** OWASP-ASVS-V8.1, OWASP-Privacy
+  </Accordion>
+
+  <Accordion title="Raw error object serialization introduced — observe.error.stringify">
+    **Severity:** medium | **Confidence:** high | **Target:** added
+
+    Detects full error object stringification or dump patterns: `JSON.stringify(err)`, `fmt.Sprintf("%+v", err)`, `console.log(err.stack)`, `String(error)`.
+
+    **Remediation:** Log controlled error codes and approved summaries instead of stringifying or dumping full error objects.
+
+    **Standards:** OWASP-ASVS-V10.3, OWASP-Errors
+
+    ```text pattern
+    (?i)(JSON\.stringify\(err(or)?\)|fmt\.(Sprintf|Printf)\(["'][^"']*%\+v[^"']*["'],\s*err(or)?\)|console\.(log|error)\(err(or)?\.(stack|message)\)|String\(err(or)?\))
+    ```
+  </Accordion>
+
+  <Accordion title="Sensitive telemetry attribute introduced — observe.trace.sensitive">
+    **Severity:** high | **Confidence:** medium | **Target:** added
+
+    Detects span attribute, analytics event, or telemetry calls that include token, authorization, cookie, session ID, email, phone, password, or secret field names.
+
+    **Remediation:** Emit only approved low-sensitivity telemetry attributes and redact or hash security-sensitive fields before export.
+
+    **Standards:** OWASP-ASVS-V8.1, OWASP-Logging
+  </Accordion>
+</AccordionGroup>
+
+## Repository security snapshots
+
+Mavetis can capture a security baseline from existing code and enforce it during review:
+
+```bash
+mavetis rules snapshot --output .mavetis-snapshots.yaml --path 'src/auth/**'
+```
+
+Then enable enforcement in `.mavetis.yaml`:
+
+```yaml .mavetis.yaml
+snapshot:
+  path: .mavetis-snapshots.yaml
+```
+
+Snapshot checks are diff-bounded: they trigger only when a changed hunk weakens the captured baseline behavior for the same repository. This makes snapshot enforcement safe to run in CI without generating noise on unrelated changes.
+
+<Tip>
+  Combine snapshots with `zones.critical` to automatically raise severity for regressions detected in your most sensitive directories.
+</Tip>

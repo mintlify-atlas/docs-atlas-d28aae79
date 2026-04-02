@@ -1,0 +1,166 @@
+---
+title: "Configuration overview"
+description: "Configure Mavetis using .mavetis.yaml in your project root."
+---
+
+Mavetis loads configuration from `.mavetis.yaml` or `.mavetis.yml` in the current working directory. All fields are optional — sensible defaults are applied when the file is absent or a field is omitted.
+
+## Config file locations
+
+Mavetis checks for these filenames in order in the current working directory:
+
+1. `.mavetis.yaml`
+2. `.mavetis.yml`
+
+The first file found is loaded. If neither exists, Mavetis runs with its built-in defaults: `severity: low`, `fail-on: high`, `output: text`.
+
+### Override with `--config`
+
+Pass an explicit config path to bypass auto-detection:
+
+```bash
+mavetis review --staged --config .mavetis.yaml
+```
+
+<Note>
+Relative `snapshot.path` values inside the config are resolved relative to the config file's directory, not the working directory.
+</Note>
+
+## Complete annotated example
+
+Every available field shown with representative values:
+
+```yaml
+# Minimum severity level to report.
+# Accepted values: low, medium, high, critical
+severity: low
+
+# Severity level at which the process exits non-zero.
+# Accepted values: low, medium, high, critical
+fail-on: high
+
+# Output format. Accepted values: text, json, sarif
+output: text
+
+# Rule profile to activate. Accepted values: auth, fintech, backend, frontend
+profile: fintech
+
+# Glob patterns to exclude from analysis entirely.
+ignore:
+  - vendor/**
+
+# Paths, literal values, and regex patterns to suppress from findings.
+allow:
+  paths:
+    - fixtures/**
+  values:
+    - example-secret
+  regexes:
+    - '^demo_[A-Za-z0-9]+$'
+
+# Known credential prefixes for your organization.
+# Suppresses findings for secrets that match these prefixes.
+company:
+  prefixes:
+    - corp_
+
+# Supply-chain trust configuration.
+supply:
+  allow-packages:
+    - '@company/*'
+  deny-packages:
+    - left-pad
+    - event-stream
+  trusted-registries:
+    - registry.company.local
+
+# Path to a repository security snapshot file.
+snapshot:
+  path: .mavetis-snapshots.yaml
+
+# Trust zone path groups that raise severity and tighten blocking thresholds.
+zones:
+  critical:
+    - src/auth/**
+    - src/lib/security/**
+    - src/api/admin/**
+  restricted:
+    - src/payments/**
+    - src/backoffice/**
+```
+
+## Configuration keys
+
+<ParamField body="severity" type="string" default="low">
+  Minimum severity level to include in output. Findings below this level are suppressed. Accepted values: `low`, `medium`, `high`, `critical`.
+</ParamField>
+
+<ParamField body="fail-on" type="string" default="high">
+  Severity level at which Mavetis exits with a non-zero status code, causing CI pipelines to fail. Accepted values: `low`, `medium`, `high`, `critical`. Trust zones may tighten this threshold automatically for matched paths.
+</ParamField>
+
+<ParamField body="output" type="string" default="text">
+  Output format for findings. `text` produces human-readable ANSI-colored terminal output. `json` produces structured machine-readable output. `sarif` produces the industry-standard Static Analysis Results Interchange Format for integration with security platforms and CI/CD systems.
+</ParamField>
+
+<ParamField body="profile" type="string">
+  Rule profile to activate during analysis. Each profile enables a focused subset of built-in rule families. Accepted values: `auth`, `fintech`, `backend`, `frontend`. See [Profiles and trust zones](/configuration/profiles-and-zones) for details.
+</ParamField>
+
+<ParamField body="ignore" type="string[]">
+  List of glob patterns. Files matching any pattern are excluded from analysis entirely. Useful for vendored code, generated files, and test fixtures that should never trigger findings.
+</ParamField>
+
+<ParamField body="allow.paths" type="string[]">
+  Glob patterns for paths where all findings are suppressed. Use this to silence known-safe paths such as test fixtures or example code.
+</ParamField>
+
+<ParamField body="allow.values" type="string[]">
+  Literal string values that should not trigger secret-detection findings. Use this for non-sensitive placeholder values that resemble secrets.
+</ParamField>
+
+<ParamField body="allow.regexes" type="string[]">
+  Regular expressions matched against detected secret values. Findings whose value matches any pattern are suppressed. All patterns are compiled at startup with immediate validation feedback.
+</ParamField>
+
+<ParamField body="company.prefixes" type="string[]">
+  Known credential prefixes for your organization (for example, `corp_`). Secrets that match these prefixes are recognized as internal credentials and suppressed from findings.
+</ParamField>
+
+<ParamField body="supply.allow-packages" type="string[]">
+  Package name patterns (including glob-style wildcards such as `@company/*`) that are explicitly trusted. Supply-chain findings are suppressed for matching packages.
+</ParamField>
+
+<ParamField body="supply.deny-packages" type="string[]">
+  Package names that are explicitly forbidden. Adding any denied package produces a finding regardless of other configuration.
+</ParamField>
+
+<ParamField body="supply.trusted-registries" type="string[]">
+  Registry hostnames considered trusted. Registry drift findings are suppressed when the detected registry matches one of these values.
+</ParamField>
+
+<ParamField body="snapshot.path" type="string">
+  Relative or absolute path to a repository security snapshot file (`.mavetis-snapshots.yaml`). When set, Mavetis enforces the captured baseline against changed hunks during review. See [Repository security snapshots](/configuration/snapshots).
+</ParamField>
+
+<ParamField body="zones.critical" type="string[]">
+  Glob patterns for paths that belong to the critical trust zone. Findings matched to these paths have their severity raised by two levels (up to `critical`) and the effective `fail-on` threshold is tightened to `low`.
+</ParamField>
+
+<ParamField body="zones.restricted" type="string[]">
+  Glob patterns for paths that belong to the restricted trust zone. Findings matched to these paths have their severity raised by one level and the effective `fail-on` threshold is tightened to `medium`.
+</ParamField>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Profiles and trust zones" icon="shield" href="/configuration/profiles-and-zones">
+    Focus detection with profiles and raise enforcement in sensitive paths.
+  </Card>
+  <Card title="Custom rules" icon="code" href="/configuration/custom-rules">
+    Define organization-specific security policies using the YAML rule DSL.
+  </Card>
+  <Card title="Snapshots" icon="camera" href="/configuration/snapshots">
+    Capture security baselines and enforce them on future changes.
+  </Card>
+</CardGroup>

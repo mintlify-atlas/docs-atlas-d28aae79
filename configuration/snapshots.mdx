@@ -1,0 +1,114 @@
+---
+title: "Repository security snapshots"
+description: "Capture security baselines and enforce them on future changes."
+---
+
+Repository security snapshots let you capture the current secure behavior of sensitive code and enforce that baseline against future changes. Snapshots are opt-in, stored locally in your repository, and evaluated only against changed hunks — they never require full-repository graph traversal.
+
+## What snapshots are
+
+A snapshot is a YAML file that records the security-relevant patterns present in specific files or functions at the time the snapshot was generated. Each entry captures an anchor (a named security function or code point), its path, the patterns that must remain present, and the policy metadata associated with it.
+
+When a snapshot is active, Mavetis compares changed hunks against the captured baseline. A finding is raised only when a changed hunk weakens the captured behavior — for example, by removing a required validation call or deleting a guard pattern that was present when the snapshot was created.
+
+This means snapshots detect security regressions that are specific to your codebase, not just generic patterns that built-in rules cover.
+
+## Snapshot enforcement workflow
+
+<Steps>
+  <Step title="Identify the paths to baseline">
+    Choose the paths that contain your most sensitive security code — authentication logic, authorization checks, cryptographic operations, or any code where regressions would be high-impact.
+
+    ```bash
+    # Review what security-relevant code exists in auth paths
+    mavetis review --base main --path 'src/auth/**'
+    ```
+  </Step>
+
+  <Step title="Generate the snapshot file">
+    Run `mavetis rules snapshot` with the `--output` flag to write the baseline file and `--path` to scope which files are analyzed.
+
+    ```bash
+    mavetis rules snapshot --output .mavetis-snapshots.yaml --path 'src/auth/**'
+    ```
+
+    The snapshot file is written to the path specified by `--output`. Commit this file to your repository so it is available during CI review.
+  </Step>
+
+  <Step title="Enable enforcement in config">
+    Add the `snapshot.path` key to your `.mavetis.yaml`, pointing to the snapshot file generated in the previous step.
+
+    ```yaml
+    snapshot:
+      path: .mavetis-snapshots.yaml
+    ```
+
+    Relative paths are resolved from the directory containing the config file. Absolute paths are used as-is.
+  </Step>
+
+  <Step title="Verify the configuration loads correctly">
+    Run a review to confirm the snapshot file is loaded without errors:
+
+    ```bash
+    mavetis review --staged --config .mavetis.yaml
+    ```
+
+    If the snapshot file path is invalid or the file is malformed, Mavetis reports a configuration error at startup before any analysis runs.
+  </Step>
+
+  <Step title="Integrate into CI">
+    Add the review command to your CI pipeline. Snapshot enforcement runs automatically alongside all other checks — no additional flags are required once `snapshot.path` is set in config.
+
+    ```bash
+    mavetis ci --base main --format json --profile fintech
+    ```
+
+    Snapshot regression findings appear in output alongside regular findings and carry the same severity, zone escalation, and `fail-on` behavior.
+  </Step>
+</Steps>
+
+## Enforcement behavior
+
+Snapshot checks are **diff-local**: they are evaluated only against the changed hunks in the current review, not the full file or repository. A snapshot finding is raised only when:
+
+1. A file matched by a snapshot entry is part of the current diff, and
+2. The changed hunk removes or weakens a pattern that the snapshot recorded as required.
+
+Files that are not part of the current diff are never evaluated against snapshots, even if they match a snapshot entry. This keeps snapshot enforcement fast and avoids false positives from unrelated code.
+
+## Opt-in design
+
+Snapshots are entirely opt-in. Mavetis does not generate or load any snapshot file unless:
+
+- `mavetis rules snapshot` is explicitly run to generate a file, and
+- `snapshot.path` is set in the configuration file pointing to that generated file.
+
+If `snapshot.path` is absent from config, snapshot enforcement is completely disabled. No baseline checking occurs.
+
+<Note>
+  Snapshot files should be reviewed and committed to version control just like any other security policy artifact. Changes to the snapshot file are themselves subject to diff analysis, so regressions in the baseline itself can be caught.
+</Note>
+
+## Rescanning after intentional changes
+
+When security code is intentionally refactored or replaced with an equivalent implementation, regenerate the snapshot to update the baseline:
+
+```bash
+mavetis rules snapshot --output .mavetis-snapshots.yaml --path 'src/auth/**'
+```
+
+Commit the updated snapshot alongside the code change so the new baseline reflects the intended secure behavior.
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Configuration overview" icon="gear" href="/configuration/overview">
+    Full reference for all configuration keys including `snapshot.path`.
+  </Card>
+  <Card title="Profiles and trust zones" icon="shield" href="/configuration/profiles-and-zones">
+    Focus detection with profiles and raise enforcement in sensitive paths.
+  </Card>
+  <Card title="Custom rules" icon="code" href="/configuration/custom-rules">
+    Define organization-specific security policies using the YAML rule DSL.
+  </Card>
+</CardGroup>

@@ -1,0 +1,91 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "Mavetis",
+  "projectDescription": "A privacy-first, air-gapped security analysis CLI for Git workflows that performs fully local static code review on diffs and staged changes.",
+  "theme": "aspen",
+  "primaryColor": "#242b2c",
+  "lightColor": "#6a6a6d",
+  "darkColor": "#ebeaea",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Commands",
+            "pages": [
+              "commands/review",
+              "commands/ci",
+              "commands/hooks",
+              "commands/rules",
+              "commands/update"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/overview",
+              "configuration/profiles-and-zones",
+              "configuration/custom-rules",
+              "configuration/snapshots"
+            ]
+          },
+          {
+            "group": "Detection Capabilities",
+            "pages": [
+              "detection/secrets-and-crypto",
+              "detection/access-control",
+              "detection/injection",
+              "detection/supply-chain",
+              "detection/regression"
+            ]
+          },
+          {
+            "group": "Integrations",
+            "pages": [
+              "integrations/ci-cd",
+              "integrations/git-hooks",
+              "integrations/output-formats"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Air-gapped, fully local static analysis with zero network dependencies",
+    "Diff-focused security review of staged changes, branch diffs, and merge candidates",
+    "Regression detection for removed or weakened security controls",
+    "Policy-aware review with profiles (auth, fintech, backend, frontend) and trust zones",
+    "Typed custom rule DSL (forbiddenImport, requiredMiddleware, configKeyConstraint, pathBoundary, etc.)",
+    "Supply-chain trust enforcement with registry allowlists, lockfile checks, and lifecycle-script correlation",
+    "Repository security snapshots for baseline enforcement",
+    "JSON and SARIF output for CI/CD pipeline integration",
+    "Pure Go standard library — no third-party runtime dependencies",
+    "Git hook integration for automated pre-commit and pre-push scanning"
+  ],
+  "publicApiSurface": [
+    "mavetis review --staged [--path <glob>] [--profile <profile>] [--explain]",
+    "mavetis review --base <ref> [--path <glob>] [--profile <profile>]",
+    "mavetis ci --base <ref> [--format json|sarif] [--profile <profile>]",
+    "mavetis hooks install",
+    "mavetis hooks uninstall",
+    "mavetis rules validate --rules <file>",
+    "mavetis rules list [--rules <file>]",
+    "mavetis rules show --id <id> [--rules <file>]",
+    "mavetis rules test --diff <file> [--rules <file>]",
+    "mavetis rules matrix [--rules <file>] [--profile <profile>]",
+    "mavetis rules snapshot --output <file> [--path <glob>]",
+    "mavetis update [--check]",
+    "mavetis version",
+    ".mavetis.yaml config: severity, fail-on, output, profile, ignore, allow, company, supply, snapshot, zones"
+  ]
+}

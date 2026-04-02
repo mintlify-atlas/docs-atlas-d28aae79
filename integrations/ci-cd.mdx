@@ -1,0 +1,166 @@
+---
+title: "CI/CD integration"
+description: "Run Mavetis in GitHub Actions, GitLab CI, and other CI pipelines."
+---
+
+The `mavetis ci` command is optimized for CI environments. It defaults `--base` to `main` when no base ref is provided, and it exits with a non-zero code when blocking findings are detected — making it drop-in compatible with any pipeline that fails on non-zero exit codes.
+
+## Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | No findings at or above `--fail-on` threshold |
+| `1` | One or more blocking findings matched `--fail-on` |
+| `2` | Usage or runtime error |
+
+## GitHub Actions
+
+<Tabs>
+  <Tab title="SARIF upload">
+    Upload results to GitHub Code Scanning for inline PR annotations.
+
+    ```yaml .github/workflows/security.yml
+    name: Security review
+
+    on:
+      pull_request:
+        branches: [main]
+
+    jobs:
+      mavetis:
+        runs-on: ubuntu-latest
+        permissions:
+          security-events: write
+          contents: read
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+
+          - name: Install Mavetis
+            run: curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+
+          - name: Run security review
+            run: mavetis ci --base ${{ github.base_ref }} --format sarif > results.sarif
+            continue-on-error: true
+
+          - name: Upload SARIF
+            uses: github/codeql-action/upload-sarif@v3
+            with:
+              sarif_file: results.sarif
+    ```
+  </Tab>
+  <Tab title="JSON artifact">
+    Save structured JSON output as a build artifact for custom processing.
+
+    ```yaml .github/workflows/security.yml
+    name: Security review
+
+    on:
+      pull_request:
+        branches: [main]
+
+    jobs:
+      mavetis:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+
+          - name: Install Mavetis
+            run: curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+
+          - name: Run security review
+            run: mavetis ci --base ${{ github.base_ref }} --format json --profile fintech > findings.json
+
+          - name: Upload findings
+            uses: actions/upload-artifact@v4
+            with:
+              name: security-findings
+              path: findings.json
+    ```
+  </Tab>
+  <Tab title="Blocking CI">
+    Fail the pipeline when high or critical findings are detected.
+
+    ```yaml .github/workflows/security.yml
+    name: Security review
+
+    on:
+      pull_request:
+        branches: [main]
+
+    jobs:
+      mavetis:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+
+          - name: Install Mavetis
+            run: curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+
+          - name: Run security review
+            run: mavetis ci --base ${{ github.base_ref }} --fail-on high --profile backend
+    ```
+  </Tab>
+</Tabs>
+
+## GitLab CI
+
+```yaml .gitlab-ci.yml
+security-review:
+  stage: test
+  image: ubuntu:22.04
+  before_script:
+    - apt-get update -qq && apt-get install -y curl
+    - curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+  script:
+    - mavetis ci --base $CI_MERGE_REQUEST_TARGET_BRANCH_NAME --format json > findings.json
+  artifacts:
+    paths:
+      - findings.json
+    when: always
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+```
+
+## Controlling failure thresholds
+
+Use `--fail-on` to set the minimum severity that causes a pipeline failure. The default is `high`.
+
+```bash
+# Fail on any finding (strict)
+mavetis ci --base main --fail-on low
+
+# Fail only on critical findings (permissive)
+mavetis ci --base main --fail-on critical
+
+# Never fail CI (report only)
+mavetis ci --base main --fail-on critical --severity low
+```
+
+<Tip>
+  Trust zones automatically tighten `--fail-on` for paths in `zones.critical` (to `low`) and `zones.restricted` (to `medium`), regardless of the global `--fail-on` setting.
+</Tip>
+
+## Selecting a profile
+
+Use `--profile` in CI to apply the right rule set for the service being reviewed.
+
+```bash
+mavetis ci --base main --profile auth      # Auth-focused services
+mavetis ci --base main --profile fintech   # Payment and financial services
+mavetis ci --base main --profile backend   # General server-side services
+mavetis ci --base main --profile frontend  # Browser-facing code
+```
+
+You can also set a default profile in `.mavetis.yaml`:
+
+```yaml .mavetis.yaml
+profile: fintech
+fail-on: high
+output: sarif
+```

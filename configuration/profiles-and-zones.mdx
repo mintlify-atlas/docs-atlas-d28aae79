@@ -1,0 +1,147 @@
+---
+title: "Profiles and trust zones"
+description: "Focus detection with profiles and raise enforcement in sensitive paths with trust zones."
+---
+
+Mavetis operates as a policy-aware diff review layer. Profiles control which built-in rule families are active during analysis. Trust zones automatically raise severity and tighten blocking thresholds for paths that require stricter enforcement.
+
+## Profiles
+
+A profile scopes the built-in rule families that run during review. Set it in your config file:
+
+```yaml
+profile: fintech
+```
+
+Or pass it as a flag to override the config value for a single invocation:
+
+```bash
+mavetis review --staged --profile auth --config .mavetis.yaml
+```
+
+### Available profiles
+
+<AccordionGroup>
+  <Accordion title="auth">
+    Activates authentication, authorization, session management, token handling, cryptography, and auth-related telemetry rule families.
+
+    Use this profile when reviewing changes to login flows, token issuance, session storage, OAuth integrations, JWT handling, MFA logic, or password management.
+
+    ```bash
+    mavetis review --staged --path 'src/**' --profile auth --explain
+    ```
+  </Accordion>
+
+  <Accordion title="fintech">
+    Activates the full default policy surface for high-assurance review workflows. This is the broadest profile and covers all built-in rule families.
+
+    Use this profile for regulated environments, payment processing code, financial data pipelines, or any context where exhaustive coverage is required.
+
+    ```bash
+    mavetis ci --base main --format json --profile fintech
+    ```
+  </Accordion>
+
+  <Accordion title="backend">
+    Activates server-side security, supply-chain trust, configuration drift, network security, and abuse-prevention rule families.
+
+    Use this profile when reviewing API handlers, server configuration, dependency updates, infrastructure-as-code, or background service changes.
+
+    ```bash
+    mavetis review --base main --path 'src/**' --profile backend
+    ```
+  </Accordion>
+
+  <Accordion title="frontend">
+    Activates browser-facing auth, session management, XSS, CORS, privacy, telemetry, and client-side configuration rule families.
+
+    Use this profile when reviewing UI components, client-side routing, browser storage usage, third-party script loading, or telemetry instrumentation.
+
+    ```bash
+    mavetis review --staged --path 'src/ui/**' --profile frontend
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Trust zones
+
+Trust zones are path groups that automatically raise severity and tighten the `fail-on` blocking threshold for findings in those paths. They apply on top of whatever profile is active.
+
+### zones.critical
+
+Paths listed under `zones.critical` receive the strictest enforcement:
+
+- Severity is raised by **two levels**, up to `critical`
+- The effective `fail-on` threshold is tightened to **`low`** — every finding in the zone blocks
+
+### zones.restricted
+
+Paths listed under `zones.restricted` receive elevated enforcement:
+
+- Severity is raised by **one level**
+- The effective `fail-on` threshold is tightened to **`medium`**
+
+### Severity escalation table
+
+| Base severity | In `zones.restricted` | In `zones.critical` |
+| --- | --- | --- |
+| `low` | `medium` | `high` |
+| `medium` | `high` | `critical` |
+| `high` | `critical` | `critical` |
+| `critical` | `critical` | `critical` |
+
+### Configuration example
+
+```yaml
+severity: low
+fail-on: high
+profile: backend
+
+zones:
+  critical:
+    - src/auth/**
+    - src/lib/security/**
+    - src/api/admin/**
+  restricted:
+    - src/payments/**
+    - src/backoffice/**
+```
+
+With this configuration:
+
+- A `medium` finding in `src/auth/login.go` is raised to `critical` and blocks the pipeline regardless of the global `fail-on: high`.
+- A `low` finding in `src/payments/charge.go` is raised to `medium` and blocks because the effective `fail-on` for restricted paths is `medium`.
+- A `low` finding in `src/services/email.go` is reported but does not block — the global `fail-on: high` applies.
+
+<Warning>
+Zone escalation applies to the effective severity used for display and blocking decisions. The original base severity is preserved in output so downstream tools can distinguish between policy escalation and the detector's own severity rating.
+</Warning>
+
+## Policy metadata in output
+
+All three output formats (`text`, `json`, `sarif`) include active policy context for every finding so CI systems can distinguish escalated findings from baseline findings.
+
+Each finding includes:
+
+| Field | Description |
+| --- | --- |
+| Active policy | The profile in use at the time of the finding |
+| Matched zone | Which trust zone (if any) the finding's path matched |
+| Base severity | The severity assigned by the original rule |
+| Effective fail threshold | The `fail-on` value that applied after zone tightening |
+
+This lets you differentiate between a `high` finding from the detector and a `high` finding that started as `medium` and was escalated by a zone.
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Configuration overview" icon="gear" href="/configuration/overview">
+    Full reference for all configuration keys.
+  </Card>
+  <Card title="Custom rules" icon="code" href="/configuration/custom-rules">
+    Define organization-specific policies using the YAML rule DSL.
+  </Card>
+  <Card title="Snapshots" icon="camera" href="/configuration/snapshots">
+    Capture security baselines and enforce them on future changes.
+  </Card>
+</CardGroup>

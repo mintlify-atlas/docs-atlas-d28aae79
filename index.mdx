@@ -1,97 +1,73 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Mavetis"
+description: "Privacy-first security analysis for Git workflows. Fully local, zero-network static code review on every diff."
 ---
 
-## Setting up
+Mavetis is an enterprise-grade security analysis tool that scans your code changes — staged commits, branch diffs, and merge candidates — without ever sending data to an external service. It runs entirely on your machine, requires no account, and leaves no telemetry behind.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Mavetis on macOS, Linux, or Windows in seconds
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first security review in under a minute
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Command reference" icon="terminal" href="/commands/review">
+    Every command, flag, and exit code documented
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Configuration" icon="gear" href="/configuration/overview">
+    Tailor Mavetis to your team's security policy
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What Mavetis does
 
-Everything you need to create world-class documentation.
+Mavetis performs static analysis on Git diffs rather than entire repositories. It evaluates only what changed, giving you fast, focused feedback on the security implications of each code change.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={2}>
+  <Card title="Regression detection" icon="shield-halved" href="/detection/regression">
+    Catches deleted authentication, removed rate limits, and weakened security controls
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Secrets and cryptography" icon="key" href="/detection/secrets-and-crypto">
+    Finds exposed credentials, weak algorithms, and IV reuse
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Injection and input validation" icon="bug" href="/detection/injection">
+    Detects SSRF, SQLi, XSS, path traversal, and unsafe deserialization
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="Supply chain security" icon="link" href="/detection/supply-chain">
+    Flags version pinning violations, install-time scripts, and registry drift
   </Card>
-</Columns>
+</CardGroup>
 
-## Need inspiration?
+## Get started in 60 seconds
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Steps>
+  <Step title="Install Mavetis">
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+    ```
+  </Step>
+  <Step title="Stage your changes">
+    ```bash
+    git add .
+    ```
+  </Step>
+  <Step title="Run a security review">
+    ```bash
+    mavetis review --staged --explain
+    ```
+  </Step>
+  <Step title="Integrate into CI">
+    ```bash
+    mavetis ci --base main --format sarif
+    ```
+  </Step>
+</Steps>
+
+## Security architecture
+
+<Note>
+  Mavetis operates with zero external network dependencies. No cloud services, no telemetry, no authentication requirements, and no third-party runtime libraries. Analysis runs entirely in-process using the Go standard library.
+</Note>
+
+Mavetis is built for environments where code must never leave the machine — air-gapped networks, regulated industries, and teams with strict data residency requirements. Every finding is generated locally from pattern matching and static analysis on the diff you provide.

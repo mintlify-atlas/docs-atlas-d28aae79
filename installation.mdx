@@ -1,0 +1,157 @@
+---
+title: "Installation"
+description: "Install Mavetis on macOS, Linux, or Windows."
+---
+
+Mavetis ships as a single self-contained binary with no runtime dependencies. Installation takes one command.
+
+## Install
+
+<CodeGroup>
+
+```bash macOS and Linux
+curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+```
+
+```powershell Windows PowerShell
+iwr https://raw.githubusercontent.com/pimatis/mavetis/main/install.ps1 -UseBasicParsing | iex
+```
+
+```bash Go install
+go install github.com/pimatis/mavetis@latest
+```
+
+</CodeGroup>
+
+### What the installer does
+
+The shell and PowerShell installers perform the following steps automatically:
+
+<Steps>
+  <Step title="Detect platform">
+    The installer identifies your operating system and architecture (`amd64` or `arm64`) and selects the appropriate release archive.
+  </Step>
+  <Step title="Download and verify">
+    The release archive and its SHA-256 checksum file are downloaded from the GitHub releases page. The checksum is verified before the archive is extracted.
+  </Step>
+  <Step title="Place the binary">
+    The binary is installed to `/usr/local/bin` if writable, otherwise to `~/.local/bin` on macOS and Linux. On Windows, the default location is `%LOCALAPPDATA%\mavetis\bin\mavetis.exe`.
+  </Step>
+</Steps>
+
+<Note>
+  If the installer places the binary in `~/.local/bin` or a custom directory, add that directory to your `PATH` if the `mavetis` command is not found after installation.
+</Note>
+
+### Install a specific version
+
+Set the `MAVETIS_VERSION` environment variable before running the installer to pin a release:
+
+<CodeGroup>
+
+```bash macOS and Linux
+MAVETIS_VERSION=0.1.1 curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+```
+
+```powershell Windows PowerShell
+$env:MAVETIS_VERSION = '0.1.1'
+iwr https://raw.githubusercontent.com/pimatis/mavetis/main/install.ps1 -UseBasicParsing | iex
+```
+
+</CodeGroup>
+
+### Install to a custom directory
+
+Set `MAVETIS_INSTALL_DIR` to override the default install location:
+
+<CodeGroup>
+
+```bash macOS and Linux
+MAVETIS_INSTALL_DIR=/opt/bin curl -fsSL https://raw.githubusercontent.com/pimatis/mavetis/main/install.sh | sh
+```
+
+```powershell Windows PowerShell
+$env:MAVETIS_INSTALL_DIR = 'C:\tools\mavetis\bin'
+iwr https://raw.githubusercontent.com/pimatis/mavetis/main/install.ps1 -UseBasicParsing | iex
+```
+
+</CodeGroup>
+
+## Verify installation
+
+After installation, confirm the binary is on your `PATH` and working:
+
+```bash
+mavetis version
+```
+
+You should see the current version number. As of this writing, the current release is `0.1.1`.
+
+## Maintenance
+
+### Update to the latest release
+
+```bash
+mavetis update
+```
+
+The update command queries GitHub releases for the latest version, verifies the cryptographic checksum, downloads the platform-appropriate archive, and performs an atomic binary replacement.
+
+<Note>
+  On macOS and Linux, `mavetis update` attempts direct replacement and escalates via `sudo` when the install directory requires elevated permissions. On Windows, the replacement is scheduled after the current process exits and may require an elevated terminal if the binary is in a protected directory.
+</Note>
+
+### Check for available updates without installing
+
+```bash
+mavetis update --check
+```
+
+This reports whether a newer release is available without downloading or modifying anything.
+
+## Removal
+
+To uninstall Mavetis, remove the binary from the location it was placed during installation.
+
+<CodeGroup>
+
+```bash macOS and Linux (system-wide)
+sudo rm -f /usr/local/bin/mavetis
+```
+
+```bash macOS and Linux (user install)
+rm -f "$HOME/.local/bin/mavetis"
+```
+
+```powershell Windows PowerShell
+Remove-Item "$HOME\AppData\Local\mavetis\bin\mavetis.exe" -Force
+```
+
+</CodeGroup>
+
+<Tip>
+  If you installed to a custom directory using `MAVETIS_INSTALL_DIR`, remove the binary from that location instead.
+</Tip>
+
+## Build from source
+
+If you prefer to build from source, clone the repository and build from the root:
+
+```bash
+git clone https://github.com/pimatis/mavetis.git
+cd mavetis
+go build -o mavetis .
+```
+
+Requires Go 1.24 or later. Mavetis has no external Go module dependencies — only the standard library.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first security review in under a minute.
+  </Card>
+  <Card title="Command reference" icon="terminal" href="/commands/review">
+    Full reference for all commands and flags.
+  </Card>
+</CardGroup>

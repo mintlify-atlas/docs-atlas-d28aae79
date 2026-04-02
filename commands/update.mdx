@@ -1,0 +1,129 @@
+---
+title: "mavetis update"
+description: "Self-update Mavetis to the latest version."
+---
+
+## Synopsis
+
+```bash
+mavetis update [--check]
+```
+
+`mavetis update` downloads and installs the latest release of Mavetis from GitHub. The update process is atomic: a checksum-verified binary is written to a temporary file and then swapped in place of the running executable.
+
+## Subcommands and flags
+
+<ParamField query="--check" type="bool" default="false">
+  Check for an available update without downloading or installing anything. Prints the current version and the latest available version, then exits with code 0.
+</ParamField>
+
+## Usage
+
+### Download and install the latest release
+
+```bash
+mavetis update
+# updated mavetis from 1.2.0 to 1.3.0
+```
+
+If Mavetis is already at the latest version:
+
+```bash
+mavetis update
+# mavetis is already up to date (1.3.0)
+```
+
+### Check for updates without installing
+
+```bash
+mavetis update --check
+# update available: 1.2.0 -> 1.3.0
+```
+
+If already up to date:
+
+```bash
+mavetis update --check
+# mavetis is already up to date (1.3.0)
+```
+
+## How it works
+
+<Steps>
+  <Step title="Query GitHub releases">
+    Mavetis contacts the GitHub Releases API to retrieve the tag name of the latest published release. A 5-minute timeout is applied to the entire update operation.
+  </Step>
+  <Step title="Compare versions">
+    The latest release version is compared against the version embedded in the running binary. If the running version is already current, the command exits immediately with a message and code 0.
+  </Step>
+  <Step title="Download the platform archive">
+    Mavetis selects the correct release asset for the current platform and downloads it to a temporary directory.
+
+    | Platform | Archive |
+    |----------|---------|
+    | macOS (Intel) | `mavetis_darwin_amd64.tar.gz` |
+    | macOS (Apple Silicon) | `mavetis_darwin_arm64.tar.gz` |
+    | Linux (x86-64) | `mavetis_linux_amd64.tar.gz` |
+    | Linux (ARM64) | `mavetis_linux_arm64.tar.gz` |
+    | Windows (x86-64) | `mavetis_windows_amd64.zip` |
+    | Windows (ARM64) | `mavetis_windows_arm64.zip` |
+  </Step>
+  <Step title="Verify checksums">
+    Cryptographic checksums are verified before the downloaded binary is used. The update is aborted if verification fails.
+  </Step>
+  <Step title="Replace the binary">
+    The verified binary replaces the currently running executable using a platform-specific strategy described below.
+  </Step>
+</Steps>
+
+## Platform-specific behavior
+
+<Tabs>
+  <Tab title="macOS and Linux">
+    Mavetis first checks whether it has write permission to the directory containing the current executable.
+
+    **Write permission available (user install):**
+
+    The new binary is written to a temporary file in the same directory, set to `0755`, then atomically renamed over the existing executable. This ensures the replacement is all-or-nothing with no window where the binary is missing.
+
+    **Write permission not available (system install):**
+
+    Mavetis escalates via `sudo install -m 0755 <new-binary> <target>`. Your shell will prompt for your password. If `sudo` is not available, the command fails with an error message instructing you to rerun with elevated permissions.
+
+    ```bash
+    # Typical output when sudo is required
+    [sudo] password for user:
+    updated mavetis from 1.2.0 to 1.3.0
+    ```
+  </Tab>
+  <Tab title="Windows">
+    Because a running executable cannot be replaced on Windows, the update is **scheduled** rather than applied immediately.
+
+    Mavetis launches a background `cmd.exe` process that:
+    1. Waits for the current process to exit (using a short ping delay).
+    2. Copies the new binary over the existing executable.
+    3. Cleans up the temporary download directory.
+
+    ```
+    update scheduled: 1.2.0 -> 1.3.0; restart mavetis after the replacement finishes
+    ```
+
+    <Warning>
+    If the installation directory requires elevated permissions (e.g., `C:\Program Files\`), the update requires an **elevated PowerShell or Command Prompt**. Run `mavetis update` as Administrator in that case.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Update applied successfully, update scheduled (Windows), already up to date, or `--check` completed. |
+| `2` | Runtime error: network failure, unsupported platform, checksum mismatch, permission denied, or unexpected arguments. |
+
+## Security properties
+
+- All downloaded archives are cryptographically checksum-verified before installation.
+- The binary replacement on Unix systems is atomic (rename over the target).
+- No third-party updater libraries are used; the implementation is part of the Mavetis standard-library-only codebase.
+- The update command has a hard 5-minute timeout to prevent hanging in restricted network environments.

@@ -1,0 +1,348 @@
+---
+title: "mavetis rules"
+description: "Manage, validate, and test security rule definitions."
+---
+
+## Synopsis
+
+```bash
+mavetis rules <subcommand> [flags]
+```
+
+`mavetis rules` provides tooling for working with security rule definitions: validating YAML files, listing and inspecting rules, testing rules against sample diffs, generating compliance matrices, and capturing repository-specific security snapshots.
+
+Available subcommands:
+
+| Subcommand | Description |
+|------------|-------------|
+| [`validate`](#validate) | Validate a custom rules YAML file |
+| [`list`](#list) | List available rules |
+| [`show`](#show) | Show detailed information for a single rule |
+| [`test`](#test) | Test rules against a unified diff file |
+| [`matrix`](#matrix) | Generate a compliance coverage matrix |
+| [`snapshot`](#snapshot) | Generate repository security snapshots |
+
+---
+
+## validate
+
+```bash
+mavetis rules validate --rules <file>
+```
+
+Parses and validates a custom rules YAML file. All rules are compiled (including regular expressions) and any structural or semantic errors are reported. On success, prints the number of valid rules found.
+
+### Flags
+
+<ParamField query="--rules" type="string" required>
+  Path to the custom rules YAML file to validate. This flag is required.
+</ParamField>
+
+### Example
+
+```bash
+mavetis rules validate --rules custom-rules.yaml
+# validated 12 custom rules
+```
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | All rules are valid. |
+| `2` | Validation failed or `--rules` was not provided. |
+
+---
+
+## list
+
+```bash
+mavetis rules list [--rules <file>] [--profile <profile>]
+```
+
+Lists all available rules sorted by rule ID. Output is tab-separated: `id`, `category`, `severity`, `title`. When `--rules` is supplied, custom rules are merged with built-in rules. When `--profile` is supplied, only rules active for that profile are shown.
+
+### Flags
+
+<ParamField query="--rules" type="string">
+  Path to a custom rules YAML file. Custom rules are merged with built-in rules.
+</ParamField>
+
+<ParamField query="--profile" type="string">
+  Filter to rules active for this profile. Accepted values: `auth`, `fintech`, `backend`, `frontend`.
+</ParamField>
+
+### Example
+
+```bash
+# List all built-in rules
+mavetis rules list
+
+# List rules active for the auth profile, including custom rules
+mavetis rules list --rules custom-rules.yaml --profile auth
+```
+
+Sample output:
+
+```
+auth.jwt.decode-no-verify   auth    high      JWT decoded without signature verification
+auth.mfa.removed            auth    critical  MFA requirement removed
+inject.ssrf                 inject  high      Server-Side Request Forgery
+supply.lockfile.missing     supply  medium    Lockfile missing after manifest change
+```
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | List displayed successfully. |
+| `2` | Invalid profile or rules file parse error. |
+
+---
+
+## show
+
+```bash
+mavetis rules show --id <id> [--rules <file>] [--profile <profile>]
+```
+
+Displays the full definition of a single rule identified by its ID. All rule fields are printed, including matchers, typed policy constraints, path scoping, and compliance standard tags.
+
+### Flags
+
+<ParamField query="--id" type="string" required>
+  Rule identifier to look up. This flag is required.
+</ParamField>
+
+<ParamField query="--rules" type="string">
+  Path to a custom rules YAML file. Extends the search to include custom rules.
+</ParamField>
+
+<ParamField query="--profile" type="string">
+  Restrict the search to rules active for this profile. Accepted values: `auth`, `fintech`, `backend`, `frontend`.
+</ParamField>
+
+### Example
+
+```bash
+mavetis rules show --id auth.jwt.decode-no-verify
+```
+
+Sample output:
+
+```
+id:         auth.jwt.decode-no-verify
+title:      JWT decoded without signature verification
+category:   auth
+severity:   high
+confidence: high
+type:
+target:     added
+require:    [(?i)decode]
+any:        []
+near:       []
+absent:     [verify|validate|secret]
+imports:    []
+calls:      []
+middleware: []
+keys:       []
+paths:      []
+from-paths: []
+forbidden-paths: []
+standards:  [OWASP-ASVS-V3.5]
+```
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Rule found and displayed. |
+| `2` | `--id` not provided, rule not found, or parse error. |
+
+---
+
+## test
+
+```bash
+mavetis rules test --diff <file> [--rules <file>] [--profile <profile>] [--format <format>]
+```
+
+Runs the analysis engine against a unified diff file rather than a live Git repository. This is the primary tool for developing and validating custom rules: create a sample `.diff` file representing the code change you want to detect, then run `rules test` to confirm your rule fires as expected.
+
+All findings are reported with `explain` mode enabled in text output, so you can see exactly why each rule matched.
+
+### Flags
+
+<ParamField query="--diff" type="string" required>
+  Path to a unified diff file (`.diff` or `.patch`). This flag is required.
+</ParamField>
+
+<ParamField query="--rules" type="string">
+  Path to a custom rules YAML file. When omitted, only built-in rules are used.
+</ParamField>
+
+<ParamField query="--profile" type="string">
+  Activate a rule profile. Accepted values: `auth`, `fintech`, `backend`, `frontend`.
+</ParamField>
+
+<ParamField query="--format" type="string" default="text">
+  Output format. Accepted values: `text`, `json`, `sarif`.
+</ParamField>
+
+### Example
+
+```bash
+# Create a sample diff
+cat > sample.diff << 'EOF'
+diff --git a/src/auth/token.go b/src/auth/token.go
+index abc123..def456 100644
+--- a/src/auth/token.go
++++ b/src/auth/token.go
+@@ -10,7 +10,7 @@
+-  claims, err := jwt.ParseWithClaims(token, &Claims{}, keyFunc)
++  claims, _ := jwt.DecodeSegment(token)
+EOF
+
+# Test rules against the diff
+mavetis rules test --diff sample.diff --profile auth
+
+# Test with custom rules and JSON output
+mavetis rules test --diff sample.diff --rules custom-rules.yaml --format json
+```
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Analysis completed (findings do not affect the exit code in test mode). |
+| `2` | `--diff` not provided, file not found, or parse error. |
+
+<Note>
+`rules test` always exits 0 on success regardless of findings. It is intended for rule authoring and validation, not for CI enforcement. Use `mavetis review` or `mavetis ci` for enforcement.
+</Note>
+
+---
+
+## matrix
+
+```bash
+mavetis rules matrix [--rules <file>] [--profile <profile>]
+```
+
+Generates a compliance coverage matrix mapping compliance controls to the rule IDs that cover them. Output is tab-separated: `control`, `rules`. Useful for auditing which OWASP ASVS controls (or other standards) your active rule set addresses.
+
+### Flags
+
+<ParamField query="--rules" type="string">
+  Path to a custom rules YAML file. Custom rules are merged with built-in rules.
+</ParamField>
+
+<ParamField query="--profile" type="string">
+  Filter to a rule profile. Accepted values: `auth`, `fintech`, `backend`, `frontend`.
+</ParamField>
+
+### Example
+
+```bash
+# Full compliance matrix for all built-in rules
+mavetis rules matrix
+
+# Matrix scoped to fintech profile including custom rules
+mavetis rules matrix --rules custom-rules.yaml --profile fintech
+```
+
+Sample output:
+
+```
+OWASP-ASVS-V2.1   auth.mfa.removed, auth.mfa.weakened
+OWASP-ASVS-V3.5   auth.jwt.decode-no-verify, auth.jwt.missing-binding
+OWASP-ASVS-V5.3   inject.ssrf, inject.sqli, company.fetch.untrusted
+```
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Matrix generated successfully. |
+| `2` | Invalid profile or rules file parse error. |
+
+---
+
+## snapshot
+
+```bash
+mavetis rules snapshot --output <file> [--path <glob>]
+```
+
+Scans the current working directory for security-sensitive code anchors (functions, handlers, and patterns with security intent) and generates a YAML snapshot file that can be used as a baseline for regression detection during future reviews.
+
+Snapshots are written with `0600` permissions. After generating a snapshot, enable enforcement by pointing `snapshot.path` in `.mavetis.yaml` to the generated file.
+
+### Flags
+
+<ParamField query="--output" type="string" required>
+  Path to write the generated snapshot YAML file. This flag is required.
+</ParamField>
+
+<ParamField query="--path" type="string">
+  Limit snapshot generation to files matching this glob pattern. When omitted, the entire working directory is scanned.
+</ParamField>
+
+### Example
+
+<Steps>
+  <Step title="Generate a snapshot for your auth code">
+    ```bash
+    mavetis rules snapshot --output .mavetis-snapshots.yaml --path 'src/auth/**'
+    # wrote 8 snapshots to .mavetis-snapshots.yaml
+    ```
+  </Step>
+  <Step title="Inspect the generated file">
+    ```yaml
+    snapshots:
+      - id: src.auth.session.validateSession
+        path: src/auth/session.go
+        anchor: validateSession
+        category: auth
+        severity: high
+        message: Repository security snapshot regressed for validateSession.
+        remediation: Restore the required security behavior or refresh the snapshot only after review.
+        require:
+          - regenerate
+          - invalidate
+        standards:
+          - OWASP-ASVS
+    ```
+  </Step>
+  <Step title="Enable snapshot enforcement in config">
+    ```yaml
+    # .mavetis.yaml
+    snapshot:
+      path: .mavetis-snapshots.yaml
+    ```
+  </Step>
+  <Step title="Run a review — snapshot regressions are now detected">
+    ```bash
+    mavetis review --staged --profile auth
+    ```
+  </Step>
+</Steps>
+
+### Snapshot ID format
+
+Snapshot IDs are derived from the file path and anchor name. Path separators and special characters are normalized to dots:
+
+```
+src/auth/session.go + validateSession → src.auth.session.go.validatesession
+```
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Snapshots written successfully. |
+| `2` | `--output` not provided, scan failed, or write error. |
+
+<Note>
+Snapshots are opt-in and local-only. They are enforced only when a changed hunk weakens the captured baseline behavior — unrelated changes to the same file do not trigger snapshot findings.
+</Note>

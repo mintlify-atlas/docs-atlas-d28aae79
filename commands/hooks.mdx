@@ -1,0 +1,133 @@
+---
+title: "mavetis hooks"
+description: "Install and manage Git hooks for automated security scanning."
+---
+
+## Synopsis
+
+```bash
+mavetis hooks install
+mavetis hooks uninstall
+```
+
+`mavetis hooks` manages Git hook scripts that run Mavetis automatically at key points in the Git workflow. Both subcommands must be run inside a Git repository; they will fail with exit code 2 if no `.git` directory is found.
+
+## Subcommands
+
+### `mavetis hooks install`
+
+Writes `pre-commit` and `pre-push` hook scripts into `.git/hooks/`. If a hook file already exists and its content differs from what Mavetis would write, the existing file is backed up to `<hook>.bak` before being replaced.
+
+```bash
+mavetis hooks install
+# hooks installed
+```
+
+**What each hook does:**
+
+| Hook | Command executed |
+|------|-----------------|
+| `pre-commit` | `mavetis review --staged --fail-on high` |
+| `pre-push` | `mavetis review --base <default-branch> --fail-on high` |
+
+The default branch used in the pre-push hook is detected from the repository itself (e.g., `main` or `master`).
+
+Both hook scripts are minimal POSIX shell scripts that gracefully skip execution when `mavetis` is not found in `PATH`:
+
+```bash
+#!/bin/sh
+set -eu
+if command -v mavetis >/dev/null 2>&1; then
+  mavetis review --staged --fail-on high
+  exit $?
+fi
+echo 'mavetis binary not found in PATH' >&2
+exit 1
+```
+
+### `mavetis hooks uninstall`
+
+Removes the `pre-commit` and `pre-push` hook files from `.git/hooks/`. Files that do not exist are silently skipped. Backup files (`.bak`) are not removed.
+
+```bash
+mavetis hooks uninstall
+# hooks removed
+```
+
+## How it works
+
+<Steps>
+  <Step title="Resolve the repository root">
+    Mavetis calls `git rev-parse --show-toplevel` to locate the `.git/hooks/` directory. If the current working directory is not inside a Git repository, the command fails immediately with exit code 2.
+  </Step>
+  <Step title="Detect the default branch">
+    For the pre-push hook, Mavetis inspects the repository to determine the default branch name (e.g., `main` or `master`) and injects it into the hook script's `--base` argument.
+  </Step>
+  <Step title="Back up existing hooks">
+    If a hook file already exists and its content differs from the script Mavetis would write, the existing file is copied to `<hook>.bak` before being overwritten. If the content is already identical, no backup is made and no file is written.
+  </Step>
+  <Step title="Write hook scripts">
+    Hook files are written as executable shell scripts (`0755` permissions) into `.git/hooks/`.
+  </Step>
+</Steps>
+
+## Backup behavior
+
+Existing hooks are preserved as `.bak` files:
+
+```
+.git/hooks/pre-commit     ← replaced with Mavetis hook
+.git/hooks/pre-commit.bak ← your original hook (if one existed)
+.git/hooks/pre-push       ← replaced with Mavetis hook
+.git/hooks/pre-push.bak   ← your original hook (if one existed)
+```
+
+<Warning>
+`mavetis hooks uninstall` removes the active hook files but does **not** restore the `.bak` backups. Restore them manually if needed:
+
+```bash
+mv .git/hooks/pre-commit.bak .git/hooks/pre-commit
+mv .git/hooks/pre-push.bak .git/hooks/pre-push
+```
+</Warning>
+
+## Requirements
+
+- Must be run inside a Git repository (a `.git` directory must be reachable from the current working directory).
+- The `mavetis` binary must be available in `PATH` at the time hooks execute, or hook execution will print an error and exit with code 1 without failing the Git operation silently.
+
+## Example workflow
+
+```bash
+# Clone your repository and enter it
+git clone https://github.com/your-org/your-repo.git
+cd your-repo
+
+# Install hooks once
+mavetis hooks install
+
+# From this point on, every commit and push is automatically scanned
+git add src/auth/session.go
+git commit -m "update session handling"
+# pre-commit hook runs: mavetis review --staged --fail-on high
+
+git push origin feature/session-fix
+# pre-push hook runs: mavetis review --base main --fail-on high
+```
+
+## Customizing hook behavior
+
+The installed hooks run with a fixed `--fail-on high` threshold. To use different settings, uninstall the hooks and maintain your own hook scripts that call `mavetis` with your preferred flags:
+
+```bash
+#!/bin/sh
+set -eu
+mavetis review --staged \
+  --profile fintech \
+  --fail-on medium \
+  --path 'src/**'
+```
+
+<Tip>
+You can combine Mavetis with other hook tools (e.g., `pre-commit` framework or `lefthook`) by calling `mavetis` as one step within a composite hook rather than using `mavetis hooks install`.
+</Tip>

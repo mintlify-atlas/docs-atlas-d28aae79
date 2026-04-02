@@ -1,0 +1,56 @@
+---
+title: "Git hook integration"
+description: "Automate security scanning on every commit and push with Git hooks."
+---
+
+Mavetis can install Git hooks that run security analysis automatically before commits and pushes. This catches issues at the earliest point in the development workflow — before code reaches CI.
+
+## Install hooks
+
+Run the following inside a Git repository:
+
+```bash
+mavetis hooks install
+```
+
+This installs two hooks:
+
+| Hook | Command | When it runs |
+|------|---------|--------------|
+| `pre-commit` | `mavetis review --staged --fail-on high` | Before every `git commit` |
+| `pre-push` | `mavetis review --base <default-branch> --fail-on high` | Before every `git push` |
+
+<Note>
+  If you already have pre-commit or pre-push hooks, Mavetis backs them up as `.bak` files before replacing them.
+</Note>
+
+## Uninstall hooks
+
+```bash
+mavetis hooks uninstall
+```
+
+This removes the Mavetis-managed hooks. If `.bak` backups exist, restore them manually if needed.
+
+## Customize hook behavior
+
+After installation, edit `.git/hooks/pre-commit` and `.git/hooks/pre-push` directly to adjust flags:
+
+```bash .git/hooks/pre-commit
+#!/bin/sh
+mavetis review --staged --fail-on medium --profile auth --explain
+```
+
+```bash .git/hooks/pre-push
+#!/bin/sh
+mavetis review --base main --fail-on high --profile backend
+```
+
+<Tip>
+  Use `--explain` in the pre-commit hook to show remediation guidance inline as developers work. This helps them fix issues immediately rather than having to look them up.
+</Tip>
+
+## Requirements
+
+- The command must be run from within a Git repository
+- Mavetis must be on `PATH` so the hook scripts can invoke it

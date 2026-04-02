@@ -1,0 +1,124 @@
+---
+title: "Output formats"
+description: "Choose text, JSON, or SARIF output to fit your workflow."
+---
+
+Mavetis supports three output formats. Set the format with `--format` or the `output` key in `.mavetis.yaml`.
+
+```bash
+mavetis review --staged --format text    # default
+mavetis review --staged --format json
+mavetis review --staged --format sarif
+```
+
+## Text (default)
+
+Human-readable output with ANSI color coding. Designed for developer terminals.
+
+```bash
+mavetis review --staged
+```
+
+Add `--explain` to include remediation guidance for each finding:
+
+```bash
+mavetis review --staged --explain
+```
+
+Control color output with environment variables:
+
+```bash
+NO_COLOR=1 mavetis review --staged      # Disable colors
+FORCE_COLOR=1 mavetis review --staged   # Force colors even in non-TTY environments
+```
+
+## JSON
+
+Structured output for programmatic processing. Each report contains a `findings` array and a `summary` object.
+
+```bash
+mavetis ci --base main --format json | jq '.summary'
+```
+
+### Finding fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Unique finding ID |
+| `ruleId` | string | Rule that triggered the finding |
+| `title` | string | Short rule title |
+| `category` | string | Rule category (secret, auth, inject, supply, etc.) |
+| `severity` | string | Effective severity (may be raised by trust zones) |
+| `baseSeverity` | string | Original severity before zone escalation (omitted if no escalation) |
+| `confidence` | string | Detection confidence: low, medium, high |
+| `path` | string | File path where the finding occurred |
+| `line` | int | Line number in the diff |
+| `side` | string | `added` or `removed` |
+| `zone` | string | Trust zone that matched (omitted if none) |
+| `effectiveFailOn` | string | Zone-adjusted fail threshold (omitted if no zone) |
+| `message` | string | Finding description |
+| `snippet` | string | Code snippet that triggered the finding |
+| `remediation` | string | Remediation guidance |
+| `reasons` | []string | Pattern match reasons (present when `--explain` is used) |
+| `standards` | []string | Compliance references (e.g., OWASP-ASVS-V5.3) |
+
+### Example JSON output
+
+```json
+{
+  "findings": [
+    {
+      "id": "f-001",
+      "ruleId": "mavetis.secret.aws-key",
+      "title": "AWS Access Key",
+      "category": "secret",
+      "severity": "critical",
+      "confidence": "high",
+      "path": "src/config/aws.js",
+      "line": 12,
+      "side": "added",
+      "message": "AWS access key pattern detected in added line.",
+      "snippet": "+ const key = 'AKIAIOSFODNN7EXAMPLE';",
+      "remediation": "Remove the credential and rotate the key. Use environment variables or a secrets manager.",
+      "standards": ["OWASP-ASVS-V2.10"]
+    }
+  ],
+  "summary": {
+    "files": 3,
+    "findings": 1,
+    "low": 0,
+    "medium": 0,
+    "high": 0,
+    "critical": 1
+  }
+}
+```
+
+## SARIF
+
+Static Analysis Results Interchange Format — the industry standard for integrating with GitHub Code Scanning, Azure DevOps, and other security platforms.
+
+```bash
+mavetis ci --base main --format sarif > results.sarif
+```
+
+SARIF output is compatible with:
+- **GitHub Code Scanning** — upload via `github/codeql-action/upload-sarif`
+- **Azure DevOps** — publish via the SARIF SAST Scans Tab extension
+- **VS Code** — view inline with the SARIF Viewer extension
+
+See the [CI/CD integration guide](/integrations/ci-cd) for a complete GitHub Actions example with SARIF upload.
+
+## Setting a default format
+
+Add `output` to `.mavetis.yaml` to avoid specifying `--format` on every command:
+
+```yaml .mavetis.yaml
+output: json
+```
+
+| Format | Best for |
+|--------|---------|
+| `text` | Developer terminals and code review |
+| `json` | Custom tooling, dashboards, and downstream processing |
+| `sarif` | GitHub Code Scanning and security platform integrations |

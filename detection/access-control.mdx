@@ -1,0 +1,340 @@
+---
+title: "Access control and session management"
+description: "Detection of authentication bypass, authorization regressions, and session vulnerabilities."
+---
+
+Mavetis covers the full access control stack: authentication guards, session lifecycle, token handling, authorization checks, and OAuth/OIDC protocol controls. Many rules target `deleted` lines to catch regressions where existing protections are removed.
+
+<Note>
+  Rules targeting `deleted` lines are regression detectors — they fire when a security control is removed from an existing diff, regardless of whether the line is replaced.
+</Note>
+
+## Authentication
+
+<AccordionGroup>
+  <Accordion title="Authentication middleware removed — auth.middleware.deleted">
+    **Severity:** critical | **Confidence:** medium
+
+    Detects deletion of authentication middleware, guards, or enforcement calls (`auth`, `authenticate`, `middleware`, `guard`, `requireAuth`, `verifySession`, `isAuthenticated`) from code files.
+
+    **Remediation:** Restore the guard or replace it with an equivalent access control enforcement path.
+
+    **Standards:** OWASP-ASVS-V3.1, OWASP-Authentication
+  </Accordion>
+
+  <Accordion title="Authentication bypass flag introduced — auth.bypass.debug">
+    **Severity:** critical | **Confidence:** high
+
+    Detects flags that skip or disable authentication (`skipAuth`, `disableAuth`, `authDisabled`, `allowAnonymous`, `anonymousAccess`, `requireAuth = false`) added to code or config files.
+
+    **Remediation:** Remove the bypass and keep authentication decisions explicit, deny-by-default, and environment-independent.
+
+    **Standards:** OWASP-ASVS-V3.1, OWASP-Authentication
+
+    ```text pattern
+    (?i)(skipAuth|disableAuth|authDisabled|allowAnonymous|anonymousAccess|requireAuth\s*[:=]\s*false)
+    ```
+  </Accordion>
+
+  <Accordion title="MFA requirement disabled or made optional — auth.mfa.disabled">
+    **Severity:** critical | **Confidence:** high
+
+    Detects configuration changes that disable MFA enforcement or introduce MFA bypass flags.
+
+    **Remediation:** Keep MFA enforcement explicit on protected flows and remove optional or bypass behavior from production paths.
+
+    **Standards:** OWASP-ASVS-V3.1, OWASP-Authentication
+
+    ```text pattern
+    (?i)(requireMFA\s*[:=]\s*false|mfaRequired\s*[:=]\s*false|mfaEnforced\s*[:=]\s*false|enforceMFA\s*[:=]\s*false|skipMFA|disableMFA|mfaOptional|optionalMFA)
+    ```
+  </Accordion>
+
+  <Accordion title="MFA verification step removed — auth.mfa.deleted">
+    **Severity:** critical | **Confidence:** medium
+
+    Detects deletion of MFA, OTP, TOTP, or WebAuthn verification calls near verification context terms.
+
+    <Warning>
+      This is a regression rule that targets `deleted` lines. It fires when an existing MFA challenge is removed from a flow, not when MFA was never implemented.
+    </Warning>
+
+    **Remediation:** Restore the MFA challenge and verification path before allowing the protected flow to complete.
+
+    **Standards:** OWASP-ASVS-V3.1, OWASP-Authentication
+  </Accordion>
+
+  <Accordion title="Authentication rate limiting removed — auth.ratelimit.deleted">
+    **Severity:** high | **Confidence:** medium
+
+    Detects deletion of rate limiters, lockout guards, or attempt thresholds (`rateLimit`, `rate_limit`, `limiter`, `throttle`, `maxAttempts`, `tooManyRequests`, `lockout`) near login or authentication context.
+
+    **Remediation:** Restore rate limiting or lockout controls around login, password reset, OTP, and MFA verification endpoints.
+
+    **Standards:** OWASP-ASVS-V7.2, OWASP-Abuse-Prevention
+  </Accordion>
+</AccordionGroup>
+
+## Session management
+
+<AccordionGroup>
+  <Accordion title="Secure cookie flag downgraded — session.cookie.secure">
+    **Severity:** high | **Confidence:** high
+
+    Detects removal or explicit disabling of the `Secure` cookie attribute (`secure = false`, `secure = 0`, `secure = nil`).
+
+    **Remediation:** Keep session cookies restricted to HTTPS by enforcing `Secure` for all authenticated cookies.
+
+    **Standards:** OWASP-ASVS-V3.4, OWASP-Session
+  </Accordion>
+
+  <Accordion title="HttpOnly cookie flag downgraded — session.cookie.httponly">
+    **Severity:** high | **Confidence:** high
+
+    Detects removal or explicit disabling of the `HttpOnly` cookie attribute.
+
+    **Remediation:** Enforce `HttpOnly` on session cookies to block script-level token access.
+
+    **Standards:** OWASP-ASVS-V3.4, OWASP-Session
+  </Accordion>
+
+  <Accordion title="SameSite cookie protection downgraded — session.cookie.samesite">
+    **Severity:** medium | **Confidence:** medium
+
+    Detects `SameSite=None` being set on cookies, which removes cross-site request protections.
+
+    **Remediation:** Use `SameSite=Lax` or `SameSite=Strict` for authenticated cookies unless a documented cross-site flow requires otherwise.
+
+    **Standards:** OWASP-ASVS-V3.4, OWASP-Session
+  </Accordion>
+
+  <Accordion title="Session invalidation removed — session.invalidation.deleted">
+    **Severity:** high | **Confidence:** medium
+
+    Detects deletion of session invalidation calls (`invalidate`, `revoke`, `destroySession`, `logoutAll`, `deleteSession`, `blacklist`).
+
+    **Remediation:** Restore session invalidation on logout, credential reset, and privilege changes.
+
+    **Standards:** OWASP-ASVS-V3.3, OWASP-Session
+  </Accordion>
+
+  <Accordion title="Session rotation removed after authentication — session.regenerate.deleted">
+    **Severity:** high | **Confidence:** medium
+
+    Detects deletion of session rotation or regeneration calls near login or authentication context (`regenerat`, `rotateSession`, `renewSession`, `changeSessionId`, `newSession`, `session.Renew`).
+
+    **Remediation:** Rotate the session identifier after authentication and other privilege transitions to reduce fixation risk.
+
+    **Standards:** OWASP-ASVS-V3.3, OWASP-Session
+  </Accordion>
+
+  <Accordion title="Session identifier sourced from untrusted input — session.fixation.input">
+    **Severity:** critical | **Confidence:** medium
+
+    Detects session IDs sourced from query parameters, headers, cookies, or other request-controlled input without nearby server-side generation signals.
+
+    **Remediation:** Generate server-side session identifiers and ignore untrusted session values supplied by clients.
+
+    **Standards:** OWASP-ASVS-V3.3, OWASP-Session
+  </Accordion>
+
+  <Accordion title="Session timeout or expiry control removed — session.timeout.deleted">
+    **Severity:** high | **Confidence:** medium
+
+    Detects deletion of timeout, expiry, or TTL controls (`maxAge`, `idleTimeout`, `sessionTimeout`, `expiresIn`, `expiration`, `expiry`, `ttl`) near session or cookie context.
+
+    **Remediation:** Restore idle and absolute timeout controls for sessions and long-lived authentication tokens.
+
+    **Standards:** OWASP-ASVS-V3.3, OWASP-Session
+  </Accordion>
+
+  <Accordion title="Token stored in local storage — session.storage.local">
+    **Severity:** high | **Confidence:** high
+
+    Detects `localStorage.setItem` or `localStorage.getItem` calls referencing tokens, JWTs, session data, or auth values in web files.
+
+    **Remediation:** Prefer `HttpOnly` secure cookies or platform-backed secure storage for bearer tokens.
+
+    **Standards:** OWASP-ASVS-V3.4, OWASP-Authentication
+  </Accordion>
+
+  <Accordion title="Single-use token enforcement removed — session.token.singleuse.deleted">
+    **Severity:** high | **Confidence:** medium
+
+    Detects deletion of single-use token invalidation paths (`consumeToken`, `markUsed`, `usedAt`, `consumedAt`, `invalidate.*token`, etc.) near reset, invite, or recovery token context.
+
+    **Remediation:** Keep reset and invitation tokens single-use and invalidate them immediately after successful redemption.
+
+    **Standards:** OWASP-ASVS-V3, OWASP-Authentication
+  </Accordion>
+</AccordionGroup>
+
+## Authorization
+
+<AccordionGroup>
+  <Accordion title="Authorization role check removed — auth.role.deleted">
+    **Severity:** critical | **Confidence:** high
+
+    Detects deletion of role or permission enforcement calls (`requireRole`, `hasRole`, `authorize`, `permission`, `rbac`, `scope`, `can()`).
+
+    **Remediation:** Restore the deleted role check or add an equivalent permission validation before the protected action.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-Authorization
+  </Accordion>
+
+  <Accordion title="Ownership or tenant check removed — auth.owner.deleted">
+    **Severity:** critical | **Confidence:** high
+
+    Detects deletion of ownership, organization, or tenant isolation checks (`owner`, `ownership`, `tenant`, `organization`, `orgId`, `workspace`, `accountId`, `belongsTo`).
+
+    **Remediation:** Restore tenant and ownership validation before the resource lookup or mutation executes.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-Authorization
+  </Accordion>
+
+  <Accordion title="Tenant or resource scope filter removed — authorization.scope.deleted">
+    **Severity:** critical | **Confidence:** high
+
+    Detects deletion of query or filter fragments that scope data access by tenant, account, or owner near database operation terms.
+
+    **Remediation:** Restore the scoping predicate so resource reads and writes remain bound to the caller's authorization context.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-Authorization
+  </Accordion>
+
+  <Accordion title="Authorization bypass flag introduced — authorization.bypass.added">
+    **Severity:** critical | **Confidence:** high
+
+    Detects flags that skip or disable authorization (`skipAuthoriz`, `disableAuthoriz`, `allowAll`, `permitAll`, `allowAnonymous`, `authorization = false`, `rbac = false`).
+
+    **Remediation:** Remove the bypass and preserve deny-by-default authorization decisions for protected operations.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-Authorization
+  </Accordion>
+
+  <Accordion title="Direct object lookup introduced without ownership signals — authorization.idor.lookup">
+    **Severity:** high | **Confidence:** low
+
+    Detects object lookups from request-controlled identifiers (via `params`, `query`, `ctx.Params`, `mux.Vars`, etc.) without nearby tenant, owner, or permission signals.
+
+    **Remediation:** Bind resource lookups to the caller's tenant, owner, or permission context before returning or mutating objects.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-Authorization
+
+    ```text pattern
+    (?i)(params\.|query\.|ctx\.Params|ctx\.Query|request\.(params|query)|URLParam|mux\.Vars).{0,30}(id|userId|accountId|orgId|projectId|conversationId)
+    ```
+  </Accordion>
+
+  <Accordion title="Operation-level permission check removed — authorization.operation.deleted">
+    **Severity:** critical | **Confidence:** medium
+
+    Detects deletion of operation-level permission checks (`canRead`, `canWrite`, `canUpdate`, `canDelete`, `canManage`, `hasPermission`, and `authorize.*` with operation verbs).
+
+    **Remediation:** Restore operation-level authorization for the affected action before executing the request.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-Authorization
+  </Accordion>
+</AccordionGroup>
+
+## JWT and token validation
+
+<AccordionGroup>
+  <Accordion title="JWT decoded without verification — token.decode.only">
+    **Severity:** high | **Confidence:** high
+
+    Detects `jwt.decode(` or `token.decode(` calls without nearby verification signals (`verify`, `parseWithClaims`, `validate`, `CheckSignature`).
+
+    **Remediation:** Verify token signatures and claims before use instead of decoding untrusted tokens directly.
+
+    **Standards:** OWASP-ASVS-V3.5, OWASP-Authentication
+
+    ```text pattern
+    (?i)(jwt\.|token\.)decode\(
+    ```
+  </Accordion>
+
+  <Accordion title="Token claims validation appears incomplete — token.claims.unchecked">
+    **Severity:** medium | **Confidence:** low
+
+    Detects token parse or verify calls without nearby issuer, audience, or expiry validation (`issuer`, `audience`, `expires`, `expiry`, `exp`, `nbf`, `validateClaims`, `WithAudience`, `WithIssuer`, `NotBefore`).
+
+    **Remediation:** Validate signature, issuer, audience, expiry, not-before, and token type claims before trusting the token.
+
+    **Standards:** OWASP-ASVS-V3.5, OWASP-Authentication
+  </Accordion>
+
+  <Accordion title="Refresh token rotation removed — token.refresh.rotation.deleted">
+    **Severity:** high | **Confidence:** medium
+
+    Detects deletion of refresh token rotation or old-token revocation steps (`rotateRefresh`, `refresh.*rotate`, `revoke.*refresh`, `delete.*refresh`, `invalidate.*refresh`).
+
+    **Remediation:** Rotate refresh tokens on use and revoke the previous token to reduce replay risk.
+
+    **Standards:** OWASP-ASVS-V3.5, OWASP-Authentication
+  </Accordion>
+
+  <Accordion title="Token binding or jti replay check removed — token.binding.deleted">
+    **Severity:** high | **Confidence:** medium
+
+    Detects deletion of jti tracking, token binding, or proof-of-possession checks (`jti`, `tokenBinding`, `proofOfPossession`, `cnf`, `nonce`, `replay`).
+
+    **Remediation:** Keep replay controls such as jti tracking, nonce validation, or proof-of-possession checks where the flow depends on them.
+
+    **Standards:** OWASP-ASVS-V3.5, OWASP-Authentication
+  </Accordion>
+</AccordionGroup>
+
+## OAuth and OIDC
+
+<AccordionGroup>
+  <Accordion title="Untrusted redirect target introduced — auth.redirect.untrusted">
+    **Severity:** high | **Confidence:** medium
+
+    Detects OAuth, OIDC, or login redirect targets derived from untrusted input (query, params, URL) without an allowlist validation signal nearby.
+
+    **Remediation:** Validate redirect targets against a strict allowlist before redirecting users.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-OAuth
+  </Accordion>
+
+  <Accordion title="OAuth state validation disabled — oauth.state.disabled">
+    **Severity:** critical | **Confidence:** high
+
+    Detects explicit disabling of OAuth state parameter validation (`skipStateCheck`, `disableState`, `state = false`, `validateState = false`).
+
+    **Remediation:** Keep state generation and validation enabled to defend authorization flows against CSRF and replay.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-OAuth
+  </Accordion>
+
+  <Accordion title="OIDC nonce validation disabled — oauth.nonce.disabled">
+    **Severity:** high | **Confidence:** high
+
+    Detects explicit disabling of OIDC nonce validation (`skipNonceCheck`, `disableNonce`, `nonce = false`, `validateNonce = false`).
+
+    **Remediation:** Validate nonce values on OIDC authorization responses and ID tokens.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-OAuth
+  </Accordion>
+
+  <Accordion title="PKCE protection disabled — oauth.pkce.disabled">
+    **Severity:** high | **Confidence:** high
+
+    Detects PKCE being disabled or the code challenge method being downgraded to `plain` (`disablePKCE`, `skipPKCE`, `usePKCE = false`, `code_challenge_method = "plain"`).
+
+    **Remediation:** Use PKCE with a strong verifier (`S256`) and keep code challenge validation enabled for public clients.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-OAuth
+  </Accordion>
+
+  <Accordion title="OAuth replay protection removed — oauth.replay.deleted">
+    **Severity:** high | **Confidence:** medium
+
+    Detects deletion of replay protection checks for OAuth or OIDC artifacts (`state`, `nonce`, `jti`, `replay`, `tokenBinding`, `proofOfPossession`) near OAuth callback context.
+
+    **Remediation:** Restore state, nonce, jti, or token binding verification before accepting the artifact.
+
+    **Standards:** OWASP-ASVS-V4.1, OWASP-OAuth
+  </Accordion>
+</AccordionGroup>
